@@ -1,9 +1,22 @@
 "use client";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { compact } from "@/lib/api";
 
 export const SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)"];
 const DEFAULT_SERIES = SERIES;
+
+/** The width a chart really has, so its text keeps one size on a phone and in a narrow panel. */
+export function useWidth(): [(el: HTMLElement | null) => void, number] {
+  const [w, setW] = useState(640);
+  const seen = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLElement | null) => {
+    seen.current?.disconnect();
+    if (!el) return;
+    seen.current = new ResizeObserver(([e]) => { const n = Math.round(e.contentRect.width); if (n > 0) setW(Math.max(220, n)); });
+    seen.current.observe(el);
+  }, []);
+  return [ref, w];
+}
 
 function niceMax(v: number): number {
   if (v <= 0) return 1;
@@ -37,7 +50,8 @@ type Pt = { label: string; values: (number | null)[] };
 /** Lines over an ordered axis, one y scale, crosshair tooltip. */
 export function LineChart({ data, series, height = 200, fmt = compact, area = false, yMax, yMin = 0, colors, dashed }: { data: Pt[]; series: string[]; height?: number; fmt?: (v: number) => string; area?: boolean; yMax?: number; yMin?: number; colors?: string[]; dashed?: boolean[] }) {
   const SERIES = colors || DEFAULT_SERIES;
-  const W = 640, H = height, L = 46, R = 14, T = 10, B = 26;
+  const [size, W] = useWidth();
+  const H = height, L = 46, R = 14, T = 10, B = 26;
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   if (!data.length) return <div className="empty">Nothing to show yet.</div>;
@@ -46,7 +60,7 @@ export function LineChart({ data, series, height = 200, fmt = compact, area = fa
   const x = (i: number) => L + (data.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (data.length - 1));
   const y = (v: number) => T + (1 - (v - yMin) / (max - yMin)) * (H - T - B);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((k) => yMin + k * (max - yMin));
-  const every = Math.ceil(data.length / 8);
+  const every = Math.ceil(data.length / Math.max(2, Math.min(8, Math.floor((W - L) / 58))));
   const move = (e: React.MouseEvent) => {
     const r = ref.current!.getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * W;
@@ -55,9 +69,9 @@ export function LineChart({ data, series, height = 200, fmt = compact, area = fa
     setHover(best);
   };
   return (
-    <div className="chart" ref={ref} onMouseMove={move} onMouseLeave={() => setHover(null)}>
+    <div className="chart" ref={(el) => { ref.current = el; }} onMouseMove={move} onMouseLeave={() => setHover(null)}>
       {series.length > 1 && <Legend items={series.map((s, i) => ({ label: s, color: SERIES[i] }))} />}
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={series.join(", ")}>
+      <div ref={size} /><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={series.join(", ")}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="hsla(0,0%,100%,.08)" />
@@ -94,16 +108,17 @@ export function LineChart({ data, series, height = 200, fmt = compact, area = fa
 
 /** Columns for a count per period. */
 export function Columns({ data, height = 180, fmt = compact, color = "var(--s1)", name = "" }: { data: { label: string; value: number }[]; height?: number; fmt?: (v: number) => string; color?: string; name?: string }) {
-  const W = 640, H = height, L = 46, R = 10, T = 10, B = 26;
+  const [size, W] = useWidth();
+  const H = height, L = 46, R = 10, T = 10, B = 26;
   const [hover, setHover] = useState<number | null>(null);
   if (!data.length) return <div className="empty">Nothing to show yet.</div>;
   const max = niceMax(Math.max(1e-9, ...data.map((d) => d.value)));
   const band = (W - L - R) / data.length;
   const bw = Math.min(24, band - 2);
   const y = (v: number) => T + (1 - v / max) * (H - T - B);
-  const every = Math.ceil(data.length / 10);
+  const every = Math.ceil(data.length / Math.max(2, Math.min(10, Math.floor((W - L) / 58))));
   return (
-    <div className="chart">
+    <div className="chart" ref={size}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={name}>
         {[0, 0.5, 1].map((k) => (
           <g key={k}>
@@ -151,7 +166,8 @@ export function StackBar({ parts, fmt = compact }: { parts: { label: string; val
 
 /** The trade-off frontier: each dot is one solved plan. */
 export function Frontier({ points, xKey, yKey, xLabel, yLabel, xFmt = compact, yFmt = compact, tipFor }: { points: any[]; xKey: string; yKey: string; xLabel: string; yLabel: string; xFmt?: (v: number) => string; yFmt?: (v: number) => string; tipFor: (p: any) => React.ReactNode }) {
-  const W = 640, H = 300, L = 64, R = 20, T = 14, B = 44;
+  const [size, W] = useWidth();
+  const H = 300, L = 64, R = 20, T = 14, B = 44;
   const [hover, setHover] = useState<number | null>(null);
   if (points.length < 1) return <div className="empty">No points yet.</div>;
   const xs = points.map((p) => p[xKey]), ys = points.map((p) => p[yKey]);
@@ -162,7 +178,7 @@ export function Frontier({ points, xKey, yKey, xLabel, yLabel, xFmt = compact, y
   const y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
   const sorted = [...points].sort((a, b) => a[xKey] - b[xKey]);
   return (
-    <div className="chart">
+    <div className="chart" ref={size}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${yLabel} against ${xLabel}`}>
         {[0, 0.25, 0.5, 0.75, 1].map((k) => (
           <g key={k}>
@@ -188,7 +204,8 @@ export function Frontier({ points, xKey, yKey, xLabel, yLabel, xFmt = compact, y
 
 /** Pairs of bars: each group is one entity (its colour), shown before (pale) and after (solid). */
 export function PairBars({ groups, pair, fmt = compact, height = 230, name = "" }: { groups: { label: string; color: string; values: [number, number] }[]; pair: [string, string]; fmt?: (v: number) => string; height?: number; name?: string }) {
-  const W = 640, H = height, L = 52, R = 10, T = 26, B = 30;
+  const [size, W] = useWidth();
+  const H = height, L = 52, R = 10, T = 26, B = 30;
   const [hover, setHover] = useState<[number, number] | null>(null);
   if (!groups.length) return <div className="empty">Nothing to show yet.</div>;
   const max = niceMax(Math.max(1e-9, ...groups.flatMap((g) => g.values)));
@@ -196,7 +213,7 @@ export function PairBars({ groups, pair, fmt = compact, height = 230, name = "" 
   const bw = Math.min(64, (band - 34) / 2);
   const y = (v: number) => T + (1 - Math.max(0, v) / max) * (H - T - B);
   return (
-    <div className="chart">
+    <div className="chart" ref={size}>
       <div className="legend" style={{ marginBottom: 4 }}>
         <span><i style={{ background: "transparent", border: "1.5px solid var(--ink2)" }} />{pair[0]}</span>
         <span><i style={{ background: "var(--ink2)" }} />{pair[1]}</span>

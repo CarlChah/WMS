@@ -42,6 +42,11 @@ class Draft:
         self.trips: list[tuple[str, B.Trip]] = []
 
 
+def pack_why(trip: M.Task) -> str:
+    n = len(trip.data["orders"])
+    return f"Packs the {n} orders of trip {trip.number}." if n != 1 else f"Packs the order of trip {trip.number}."
+
+
 def pack_time(w: World, units: float, orders: list[int]) -> float:
     """Seconds at the packing table, putting kits together included."""
     n = sum(k["qty"] for i in orders if i in w.orders for k in w.orders[i].kits or [])
@@ -240,6 +245,7 @@ def join_open_trips(w: World, fills: dict[int, A.Fill], js: dict[str, list[B.Job
                     p.data = {**p.data, "orders": [*p.data["orders"], j.order]}
                     p.units += sum(s["qty"] for s in new)
                     p.std_s = pack_time(w, p.units, p.data["orders"])
+                    p.why = pack_why(t)
     return said
 
 
@@ -458,7 +464,7 @@ def replan(w: World, trigger: str, auto: bool = True, budget: float | None = Non
     for t in [t for t in trips if t.kind == "each"]:
         u = t.units
         p = new_task(w, "pack", due=min(w.orders[i].due for i in t.data["orders"]) - timedelta(minutes=10), std_s=pack_time(w, u, t.data["orders"]), units=u, lines=t.lines, priority=t.priority,
-                     why=f"Packs the {len(t.data['orders'])} orders of trip {t.number}.", data={"orders": t.data["orders"], "trip": t.number})
+                     why=pack_why(t), data={"orders": t.data["orders"], "trip": t.number})
         db.flush()
         p.after = [t.id]
         w.tasks[p.id] = p

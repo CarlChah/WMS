@@ -360,3 +360,9 @@ label.switchrow:hover{background:hsla(0,0%,100%,.05)}
   .panel td.mono{white-space:nowrap}
 }
 body:has(.savebar) .toasts,body:has(.savebar) .toast{bottom:88px}
+.planlog summary b{min-width:0}
+@media(max-width:760px){.planlog summary b{order:3;flex:1 0 100%}.planlog summary .small{white-space:normal}}
+.drawer:focus,.jump:focus{outline:0}
+tr.click:focus-visible{outline-offset:-2px}
+.setting{grid-template-columns:minmax(0,1fr) minmax(130px,42%);gap:12px;align-items:start}
+@media(max-width:760px){.setting.choice{grid-template-columns:minmax(0,1fr);gap:6px}}

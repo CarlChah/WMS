@@ -5,6 +5,7 @@ calls ``forget``. Everything that moves (stock, orders, tasks, people, trucks) i
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -175,6 +176,12 @@ class World:
         return Pt(door.x, self.places["stage"].y) if door else self.places["stage"]
 
     def dirty(self, why: str) -> None:
+        new = re.compile(r"(\d+) new orders?")
+        a, b = new.search(self.st.dirty or ""), new.fullmatch(why)
+        if a and b:  # say "10 new orders", not "3 new orders, 4 new orders, 3 new orders"
+            n = int(a[1]) + int(b[1])
+            self.st.dirty = f"{self.st.dirty[:a.start()]}{n} new orders{self.st.dirty[a.end():]}"
+            return
         if not self.st.dirty:
             self.st.dirty = why[:200]
         elif why not in self.st.dirty and not self.st.dirty.endswith("more changes"):

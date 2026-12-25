@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Chip, Drawer, Head, Loading, Open, Panel, Tabs, Tile, useAct, useLiveApi, useTab } from "@/components/ui";
+import { Chip, Drawer, Head, Loading, Open, Panel, Tabs, Tile, useAct, useLiveApi, useTab, press } from "@/components/ui";
 import { fmtT, money, num } from "@/lib/api";
 
 const TONE: Record<string, string> = { hold: "warn", damaged: "bad", expired: "bad" };
@@ -118,7 +118,7 @@ function Lots() {
       <div className="filters"><input type="search" autoFocus placeholder="Lot number or product" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="panel scroll">{!data ? <Loading error={error} what="lots" /> : <table>
         <thead><tr><th>Lot</th><th>Product</th><th className="num">In stock</th><th className="num">On hold</th><th className="num">Went into orders</th></tr></thead>
-        <tbody>{data.lots.map((l: any) => <tr key={l.sku_id + l.lot} className="click" tabIndex={0} onClick={() => setAt({ sku: l.sku_id, lot: l.lot })} onKeyDown={(e) => e.key === "Enter" && setAt({ sku: l.sku_id, lot: l.lot })}>
+        <tbody>{data.lots.map((l: any) => <tr key={l.sku_id + l.lot} className="click" {...press(() => setAt({ sku: l.sku_id, lot: l.lot }))}>
           <td className="mono">{l.lot}</td><td>{l.name}<div className="muted tiny mono">{l.sku}</div></td><td className="num">{num(l.on_hand)}</td><td className="num">{l.held ? num(l.held) : ""}</td><td className="num">{l.picked ? num(l.picked) : ""}</td></tr>)}
           {!data.lots.length && <tr><td colSpan={5} className="empty">{q ? "No lot matches." : "No stock has a lot number yet. Add them in your stock file or when goods arrive."}</td></tr>}</tbody></table>}
         {data && data.total > data.lots.length && <div className="pb small muted">The first {num(data.lots.length)} of {num(data.total)}. Type more to narrow it down.</div>}</div>

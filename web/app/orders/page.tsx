@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import NewOrder from "@/components/NewOrder";
 import OrderFile from "@/components/OrderFile";
 import { useDetail } from "@/components/detailctx";
-import { Chip, Head, Loading, Risk, useAct, useLiveApi } from "@/components/ui";
+import { Chip, Head, Loading, Risk, useAct, useLiveApi, press } from "@/components/ui";
 import { CHANNEL, PRIORITY, download, fmtT, num } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -39,7 +39,7 @@ export default function Orders() {
         <input type="search" placeholder="Order, customer or reference" value={f.q} onChange={(e) => set("q", e.target.value)} />
         <select className="pillsel" aria-label="Kind of customer" value={f.channel} onChange={(e) => set("channel", e.target.value)}><option value="">All customers</option>{Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <select className="pillsel" aria-label="Route" value={f.route} onChange={(e) => set("route", e.target.value)}><option value="">All routes</option>{meta?.routes.map((r: any) => <option key={r.route}>{r.route}</option>)}</select>
-        <select className="pillsel" aria-label="Problems" value={f.risk} onChange={(e) => set("risk", e.target.value)}><option value="">With and without problems</option><option value="late">Late</option><option value="short">Stock missing</option></select>
+        <select className="pillsel" aria-label="Problems" value={f.risk} onChange={(e) => set("risk", e.target.value)}><option value="">Problems or not</option><option value="late">Late</option><option value="short">Stock missing</option></select>
         <select className="pillsel" aria-label="Sort" value={f.sort} onChange={(e) => set("sort", e.target.value)}><option value="due">First to leave</option><option value="priority">Priority first</option><option value="newest">Newest first</option></select>
       </div>
       <div className="panel"><div className="scroll">
@@ -48,7 +48,7 @@ export default function Orders() {
             <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label="Choose all on this page" checked={data.orders.length > 0 && data.orders.every((o: any) => sel.has(o.id))} onChange={(e) => setSel(e.target.checked ? new Set(data.orders.map((o: any) => o.id)) : new Set())} /></th><th>Order</th><th>Customer</th><th>Leaves</th><th>Ready</th><th className="num">Lines</th><th className="num">Units</th><th>Status</th><th>On time</th></tr></thead>
             <tbody>
               {data.orders.map((o: any) => (
-                <tr key={o.id} className="click" onClick={() => open("order", o.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open("order", o.id)}>
+                <tr key={o.id} className="click" {...press(() => open("order", o.id))}>
                   <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Choose ${o.number}`} checked={sel.has(o.id)} onChange={() => toggle(o.id)} /></td>
                   <td className="mono nowrap">{o.number}{o.priority === 3 && <div className="tiny" style={{ color: "var(--warn2)" }}>{PRIORITY[3]}</div>}</td>
                   <td>{o.customer}{o.ship_to && o.ship_to !== o.customer && <div className="muted tiny">{o.ship_to}</div>}</td>

@@ -27,12 +27,12 @@ export default function Rules() {
         {groups.map((g) => (
           <section key={g} className="panel"><div className="ph"><h3>{g}</h3></div><div className="pb" style={{ display: "grid", gap: 14 }}>
             {rows.filter((r) => r.group === g).map((r) => (
-              <div key={r.key} className="grid" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(130px,42%)", gap: 12, alignItems: "start" }}>
+              <div key={r.key} className={"grid setting" + (r.kind === "choice" ? " choice" : "")}>
                 <label htmlFor={r.key}><b style={{ fontWeight: 500 }}>{r.label}</b>{r.help && <span className="hint" style={{ fontSize: 12.5 }}>{r.help}</span>}</label>
                 <div>
                   {r.kind === "bool" ? <input id={r.key} type="checkbox" checked={!!val(r)} onChange={(e) => setDraft({ ...draft, [r.key]: e.target.checked })} />
                     : r.kind === "choice" ? <select id={r.key} value={val(r)} onChange={(e) => setDraft({ ...draft, [r.key]: e.target.value })}>{r.choices.map((c: any) => <option key={c.value} value={c.value}>{c.label}</option>)}</select>
-                      : <div className="row"><input id={r.key} type="number" step="any" min={r.min ?? 0} max={r.max ?? undefined} value={val(r)} onChange={(e) => setDraft({ ...draft, [r.key]: e.target.value })} />{r.unit && <span className="small muted nowrap">{UNIT[r.unit] || r.unit}</span>}</div>}
+                      : <div className="row" style={{ flexWrap: "nowrap" }}><input id={r.key} type="number" step="any" min={r.min ?? 0} max={r.max ?? undefined} value={val(r)} onChange={(e) => setDraft({ ...draft, [r.key]: e.target.value })} />{r.unit && <span className="small muted nowrap">{UNIT[r.unit] || r.unit}</span>}</div>}
                   {String(val(r)) !== String(r.standard) && <button className="linklike tiny" style={{ marginTop: 4 }} onClick={() => setDraft({ ...draft, [r.key]: r.standard })}>Back to standard ({r.kind === "bool" ? (r.standard ? "on" : "off") : r.kind === "choice" ? r.choices.find((c: any) => c.value === r.standard)?.label : r.standard})</button>}
                 </div>
               </div>))}

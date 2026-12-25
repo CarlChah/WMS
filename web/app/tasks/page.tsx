@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useDetail } from "@/components/detailctx";
-import { Chip, Head, Kind, Loading, Term, useAct, useLiveApi } from "@/components/ui";
+import { Chip, Head, Kind, Loading, Term, useAct, useLiveApi, press } from "@/components/ui";
 import { KIND_COLOR, KIND_LABEL, fmtT, hrs, num } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -29,7 +29,7 @@ export default function Tasks() {
         {!data ? <Loading error={error} what="tasks" /> :
           <table><thead><tr><th>Work</th><th>What</th><th>Person</th><th>When</th><th>Needed by</th><th className="num">Time</th><th>Status</th><th /></tr></thead>
             <tbody>{data.tasks.map((t: any) => (
-              <tr key={t.id} className="click" onClick={() => open("task", t.id)}>
+              <tr key={t.id} className="click" {...press(() => open("task", t.id))}>
                 <td className="nowrap"><Kind k={t.kind} /><div className="muted tiny mono">{t.number}</div></td>
                 <td>{t.what}<div className="muted tiny" style={{ maxWidth: 520 }}>{t.why}</div></td>
                 <td className="nowrap">{t.worker || <span className="muted">Nobody yet</span>}{t.fixed && <div className="tiny muted">chosen by hand</div>}</td>

@@ -104,16 +104,52 @@ export function Tile({ label, value, unit, sub, term }: { label: string; value: 
   );
 }
 
+/** For a table row or a name that opens something: the mouse and the keyboard (Tab to it, then Enter) do the same. */
+export function press(go: () => void) {
+  return {
+    tabIndex: 0,
+    onClick: go,
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      go();
+    },
+  };
+}
+
+/** Keeps the keyboard inside a dialog while it is open, and gives the focus back to where it was after. */
+export function useDialogFocus() {
+  const ref = useRef<any>(null);
+  useEffect(() => {
+    const box = ref.current as HTMLElement | null, before = document.activeElement as HTMLElement | null;
+    if (!box) return;
+    if (!box.contains(document.activeElement)) box.focus();
+    const trap = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const all = [...box.querySelectorAll<HTMLElement>("a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex='0']")].filter((x) => x.offsetParent && x.tabIndex >= 0);
+      if (!all.length) return e.preventDefault();
+      const here = document.activeElement, first = all[0], last = all[all.length - 1];
+      if (!box.contains(here)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && (here === first || here === box)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus(); }
+    };
+    box.addEventListener("keydown", trap);
+    return () => { box.removeEventListener("keydown", trap); if (before?.isConnected) before.focus(); };
+  }, []);
+  return ref;
+}
+
 export function Drawer({ title, onClose, children, wide }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [onClose]);
+  const box = useDialogFocus();
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" style={wide ? { width: "min(760px,100vw)" } : undefined}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Details"} ref={box} tabIndex={-1} style={wide ? { width: "min(760px,100vw)" } : undefined}>
         <div className="dh">
           <h2 className="grow">{title}</h2>
           <button className="pill sm" onClick={onClose}>Close</button>

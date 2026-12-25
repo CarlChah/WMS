@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { CustomerForm, RecordFile } from "@/components/records";
-import { Head, Loading, Term, useLiveApi } from "@/components/ui";
+import { Head, Loading, Term, useLiveApi, press } from "@/components/ui";
 import { CHANNEL, fmtT, num, PRIORITY } from "@/lib/api";
 
 export default function Customers() {
@@ -19,7 +19,7 @@ export default function Customers() {
       <div className="panel scroll">
         {!data ? <Loading error={error} what="customers" /> : <>
           <table><thead><tr><th>Customer</th><th>Address</th><th>Type</th><th>Route</th><th>Priority</th><th className="num"><Term t="FEFO">Shelf life, days</Term></th><th className="num">Orders, 30 days</th><th>Last order</th></tr></thead>
-            <tbody>{data.rows.map((c: any) => <tr key={c.id} className="click" tabIndex={0} onClick={() => setEdit(c)} onKeyDown={(e) => e.key === "Enter" && setEdit(c)}>
+            <tbody>{data.rows.map((c: any) => <tr key={c.id} className="click" {...press(() => setEdit(c))}>
               <td>{c.name}<div className="muted tiny mono">{c.code}</div></td>
               <td>{c.street}<div className={c.street ? "muted tiny" : ""}>{[c.city, [c.state, c.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ") || (c.channel === "online" ? <span className="muted">comes with each order</span> : "")}</div></td>
               <td>{CHANNEL[c.channel]}</td><td>{c.route}</td><td>{PRIORITY[c.priority]}</td><td className="num">{c.min_shelf_days || ""}</td><td className="num">{num(c.orders)}</td><td className="mono small nowrap">{c.last ? fmtT(c.last) : ""}</td></tr>)}

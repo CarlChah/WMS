@@ -234,6 +234,8 @@ def tower(db: Session = Depends(get_db)):
     now = st.now
     mid = datetime(now.year, now.month, now.day)
     today = day_numbers(db, mid, now + timedelta(seconds=1))
+    done = db.scalar(select(func.count()).select_from(M.Order).where(M.Order.packed_at >= mid, M.Order.status.in_(("packed", "loaded", "shipped")))) or 0
+    today["cost_done"] = round(today["labor_cost"] / done, 2) if done else None  # orders finished, not only those that left
     plan = db.scalars(select(M.Plan).order_by(M.Plan.id.desc())).first()
     deps = []
     rows = db.execute(select(M.Order.departure_id, M.Order.status, func.count()).where(M.Order.status.in_(("open", "working", "packed", "loaded"))).group_by(M.Order.departure_id, M.Order.status)).all()

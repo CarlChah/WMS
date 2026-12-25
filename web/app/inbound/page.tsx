@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useDetail } from "@/components/detailctx";
 import { Lines, blank, type Line } from "@/components/pickers";
-import { Chip, Drawer, Head, Loading, Panel, Term, Tile, useAct, useLiveApi } from "@/components/ui";
+import { Chip, Drawer, Head, Loading, Panel, Term, Tile, useAct, useLiveApi, press } from "@/components/ui";
 import { fmtT, num, span } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -61,12 +61,12 @@ export default function Inbound() {
       <div className="grid split mt">
         <Panel title="Deliveries" tight>
           <table><thead><tr><th>Delivery</th><th>From</th><th>Appointment</th><th>Door</th><th className="num">Pallets</th><th>Status</th></tr></thead>
-            <tbody>{data.trucks.map((t: any) => <tr key={t.id} className="click" onClick={() => open("inbound", t.id)}>
+            <tbody>{data.trucks.map((t: any) => <tr key={t.id} className="click" {...press(() => open("inbound", t.id))}>
               <td className="mono nowrap">{t.number}{t.kind === "return" && <div className="tiny" style={{ color: "var(--warn2)" }}>return</div>}</td><td>{t.supplier}{t.helps.length > 0 && <div className="tiny" style={{ color: "var(--good)" }}>orders wait for this truck</div>}</td><td className="mono nowrap">{fmtT(t.appt)}{t.late_min > 10 && <div className="tiny" style={{ color: "var(--warn2)" }}>{span(t.late_min)} late</div>}</td><td className="mono">{doors.find((d: any) => d.id === t.door_id)?.name}</td><td className="num">{t.pallets}</td><td><Chip s={t.status} /></td></tr>)}
               {!data.trucks.length && <tr><td colSpan={6} className="empty">No deliveries are booked.</td></tr>}</tbody></table>
         </Panel>
         <Panel title="Being put away" tight>
-          <table><tbody>{data.putaway.map((t: any) => <tr key={t.id} className="click" onClick={() => open("task", t.id)}><td>{t.sku_name}<div className="muted tiny">{t.why}</div></td><td className="mono nowrap">{t.to}{t.cross && <div><Chip label="To an order" tone="good" /></div>}</td></tr>)}
+          <table><tbody>{data.putaway.map((t: any) => <tr key={t.id} className="click" {...press(() => open("task", t.id))}><td>{t.sku_name}<div className="muted tiny">{t.why}</div></td><td className="mono nowrap">{t.to}{t.cross && <div><Chip label="To an order" tone="good" /></div>}</td></tr>)}
             {!data.putaway.length && <tr><td className="empty">The dock is clear.</td></tr>}</tbody></table>
           <div className="pb small muted">Each pallet goes to the <Term t="Reserve">reserve</Term> location with the lowest cost of getting there and coming back for it later. Click one to see the runners-up or choose another.</div>
         </Panel>

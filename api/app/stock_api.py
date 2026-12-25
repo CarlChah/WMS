@@ -364,16 +364,30 @@ def add_counts(body: dict = Body(...)):
 def reorder(db: Session = Depends(dbm.get_db)):
     """What to order today, by supplier."""
     w = World(db)
-    by: dict[str, list] = defaultdict(list)
+    rows = []
     for r in sku_rows(w):
         if {"reorder", "out"} & set(r["flags"]) and r["coming"] + r["on_hand"] < r["reorder_at"]:
             k = w.skus[r["id"]]
-            q = max(r["order_qty"], r["reorder_at"] - r["on_hand"] - r["coming"])
-            n = max(1, -(-q // k.per_pallet))
-            by[k.supplier or "No supplier"].append({**{x: r[x] for x in ("id", "code", "name", "on_hand", "coming", "units_day", "days_left", "reorder_at", "safety", "lead_days", "waiting")}, "pallets": n, "qty": n * k.per_pallet, "cost": round(n * k.per_pallet * k.value),
-                                                     "why": f"{r['on_hand'] + r['coming']} left or coming, and {r['reorder_at']} are needed to last the {k.lead_days:.0f} day{"s" if round(k.lead_days) != 1 else ""} until a delivery with {r['safety']} to spare."})
-    out = [{"supplier": s, "pallets": sum(i["pallets"] for i in v), "cost": sum(i["cost"] for i in v), "lead_days": max(i["lead_days"] for i in v), "items": sorted(v, key=lambda i: i["days_left"] if i["days_left"] is not None else 0)} for s, v in by.items()]
+            left = r["on_hand"] + r["coming"]
+            least = max(1, -(-(r["reorder_at"] - left) // k.per_pallet))
+            rows.append((r, k, left, least, max(least, -(-r["order_qty"] // k.per_pallet))))
+    room = reserve_room(w, max((k.lead_days for _, k, *_ in rows), default=0))
+    least, best = sum(x[3] for x in rows), sum(x[4] for x in rows)
+    share = 1.0 if best <= room else max(0.0, (room - least) / (best - least)) if best > least else 0.0
+    by: dict[str, list] = defaultdict(list)
+    for r, k, left, lo, hi in rows:
+        n = lo + int((hi - lo) * share)
+        by[k.supplier or "No supplier"].append({**{x: r[x] for x in ("id", "code", "name", "on_hand", "coming", "units_day", "days_left", "reorder_at", "safety", "lead_days", "waiting")}, "pallets": n, "best": hi, "qty": n * k.per_pallet, "cost": round(n * k.per_pallet * k.value),
+                                                "why": f"{left:,} left or coming, and {r['reorder_at']:,} are needed to last the {k.lead_days:.0f} day{'s' if round(k.lead_days) != 1 else ''} until a delivery with {r['safety']:,} to spare."})
+    out = [{"supplier": s, "pallets": sum(i["pallets"] for i in v), "best": sum(i["best"] for i in v), "room": room, "cost": sum(i["cost"] for i in v), "lead_days": max(i["lead_days"] for i in v), "items": sorted(v, key=lambda i: i["days_left"] if i["days_left"] is not None else 0)} for s, v in by.items()]
     return sorted(out, key=lambda s: -s["pallets"])
+
+
+def reserve_room(w: World, days: float) -> int:
+    """Pallets that fit in reserve ``days`` from now: what is empty, less what is on its way, plus what sales will empty."""
+    free = sum(1 for l in w.locs.values() if l.kind == "reserve" and not l.blocked and not w.by_loc.get(l.id))
+    coming = sum(i.left if i.status == "unloading" else i.pallets for i in w.inbound.values())
+    return max(0, int(free - coming + days * sum(k.units_day / k.per_pallet for k in w.skus.values())))
 
 
 @router.post("/api/reorder")

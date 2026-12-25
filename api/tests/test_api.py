@@ -141,6 +141,11 @@ def test_stock_counts_and_slotting(client):
     c = ok(client.get("/api/counts"))["suggested"][:2]
     assert ok(client.post("/api/counts", json={"loc_ids": [x["loc_id"] for x in c]}))["added"] == 2
     ro = ok(client.get("/api/reorder"))
+    for x in ro:  # what is suggested fits in reserve, unless the least that is needed does not
+        assert all(1 <= i["pallets"] <= i["best"] for i in x["items"])
+    if sum(x["best"] for x in ro) > sum(x["pallets"] for x in ro) > 0:
+        least = sum(-(-(i["reorder_at"] - i["on_hand"] - i["coming"]) * i["pallets"] // i["qty"]) for x in ro for i in x["items"])
+        assert sum(x["pallets"] for x in ro) <= max(ro[0]["room"], least)
     if ro:
         ok(client.post("/api/reorder", json={"supplier": ro[0]["supplier"], "items": [{"sku_id": i["id"], "pallets": i["pallets"]} for i in ro[0]["items"]]}))
     sk = pick_products(client, 1, "case")[0]
@@ -148,6 +153,17 @@ def test_stock_counts_and_slotting(client):
     step(client, 600)
     moved = ok(client.get(f"/api/skus/{m[0]['sku_id']}"))
     assert moved["loc"] == sl["moves"][0]["to"]
+
+
+def test_reasons_for_a_plan_read_well():
+    from types import SimpleNamespace
+
+    from app.world import World
+
+    w = SimpleNamespace(st=SimpleNamespace(dirty=""))
+    for why in ("1 new order", "Count corrected A01-21-1", "3 new orders", "12 new orders"):
+        World.dirty(w, why)
+    assert w.st.dirty == "16 new orders, Count corrected A01-21-1"
 
 
 def test_settings(client):

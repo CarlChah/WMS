@@ -391,7 +391,7 @@ def shipping(db: Session = Depends(dbm.get_db)):
         n = sum(v for k, v in s.items() if k not in ("cancelled",))
         if d.leaves.date() > mid.date() and not n:
             continue
-        out.append({"id": d.id, "route": d.route, "carrier": d.carrier, "kind": d.kind, "leaves": iso(d.leaves), "left_at": iso(d.left_at), "status": d.status, "door": doors.get(d.door_id, ""), "orders": n, "by": dict(s), "ready": s["packed"] * (d.kind == "parcel") + s["loaded"] + s["shipped"], "late": late[d.id],
+        out.append({"id": d.id, "route": d.route, "carrier": d.carrier, "kind": d.kind, "leaves": iso(d.leaves), "left_at": iso(d.left_at), "status": d.status, "door": doors.get(d.door_id, ""), "orders": n, "by": dict(s), "ready": s["packed"] + s["loaded"] + s["shipped"], "loaded": s["loaded"] + s["shipped"], "late": late[d.id],
                     "pallets": d.pallets or pal[d.id], "held_min": d.held_min, "tms_ref": d.tms_ref})
     b = boxes["n"] or 1
     return {"now": iso(now), "departures": out, "cartons": {"n": boxes["n"], "cost": round(boxes["cost"], 2), "fill": round(100 * boxes["fill"] / b), "lb": round(boxes["lb"]), "billed_lb": round(boxes["billed"]), "by": [{"box": k, "n": v} for k, v in sorted(boxes["by"].items(), key=lambda t: -t[1])]}}

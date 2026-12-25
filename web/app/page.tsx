@@ -4,7 +4,7 @@ import { useState } from "react";
 import FloorMap from "@/components/FloorMap";
 import NewOrder from "@/components/NewOrder";
 import { useDetail, type DetailKind } from "@/components/detailctx";
-import { Chip, Kind, Loading, Meter, Open, Panel, Tile, useAct, useLiveApi } from "@/components/ui";
+import { Chip, Kind, Loading, Meter, Open, Panel, Tile, useAct, useLiveApi, press } from "@/components/ui";
 import { fmtT, minsBetween, money, num, span } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -67,7 +67,7 @@ export default function Tower() {
         <Tile label="Running late" value={<span style={{ color: late ? "var(--bad2)" : undefined }}>{num(late)}</span>} sub={late ? "missed or will miss their truck" : waiting ? "every open order makes its truck" : "no orders to pick"} />
         <Tile label="Shipped today" value={num(t.shipped)} sub={t.shipped ? `${num((100 * t.perfect) / t.shipped, 0)}% on time and complete` : "first truck still loading"} term="Perfect order" />
         <Tile label="Lines an hour" value={num(t.lines_hour, 0) || "0"} sub={`${num(t.lines)} lines picked today`} />
-        <Tile label="Labor per order" value={t.cost_order != null ? money(t.cost_order, 2) : "none yet"} sub={`${num(t.hours, 0)} hours worked`} />
+        <Tile label="Labor per order" value={t.cost_done != null ? money(t.cost_done, 2) : "none yet"} sub={`${num(t.hours, 0)} hours for the orders packed today`} />
         <Tile label="People at work" value={num(at.length)} sub={`${at.filter((x) => x.task).length} on a task, ${at.filter((x) => x.state === "free").length} free`} />
       </div>
       <div className="grid split" style={{ marginBottom: 14 }}>
@@ -76,7 +76,7 @@ export default function Tower() {
           <Panel title="Needs you" side={data.alerts.length ? <Chip label={String(data.alerts.length)} tone="warn" /> : undefined} tight id="alerts"><Alerts rows={data.alerts} /></Panel>
           <Panel title="Next trucks" side={<Link className="pill sm" href="/shipping">All</Link>} tight>
             <table><tbody>{data.departures.slice(0, 6).map((d: any) => (
-              <tr key={d.id} className="click" onClick={() => open("departure", d.id)}>
+              <tr key={d.id} className="click" {...press(() => open("departure", d.id))}>
                 <td><b>{d.route}</b><div className="muted tiny">{fmtT(d.leaves)}{sim && `, in ${span(minsBetween(sim.now, d.leaves))}`}</div></td>
                 <td style={{ width: "38%" }}><Meter pct={(100 * d.ready) / d.orders} tone={d.late ? "bad" : ""} /><div className="muted tiny" style={{ marginTop: 4 }}>{d.ready} of {d.orders} ready{d.late > 0 && <span style={{ color: "var(--bad2)" }}>, {d.late} late</span>}</div></td>
               </tr>))}

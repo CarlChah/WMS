@@ -102,7 +102,7 @@ export default function FloorMap({ mark, onCell }: { mark?: { x: number; y: numb
           {Object.entries(lay.xs as Record<string, number>).map(([a, x]) => <text key={a} x={x} y={Y(lay.back + 1.5)} fontSize="4.6" textAnchor="middle" fill="#8e8d89" fontFamily="var(--mono)">{a}</text>)}
           {(["case_start", "each_start", "pack", "stage"] as const).map((k) => lay.places?.[k] && (
             <g key={k}>
-              <text x={lay.places[k][0]} y={Y(lay.places[k][1]) + (k === "stage" ? 8 : k === "pack" ? 9 : -2)} fontSize="4.4" textAnchor="middle" fill="#6d6c69" fontFamily="var(--mono)">{{ case_start: "pick start", each_start: "carts", pack: "packing", stage: "staging" }[k]}</text>
+              <text x={lay.places[k][0] - (k.endsWith("start") ? 12 : 0)} y={Y(lay.places[k][1]) + (k === "stage" ? 8 : k === "pack" ? 9 : 1.5)} fontSize="4.4" textAnchor={k.endsWith("start") ? "end" : "middle"} fill="#6d6c69" fontFamily="var(--mono)">{{ case_start: "pick start", each_start: "carts", pack: "packing", stage: "staging" }[k]}</text>
             </g>
           ))}
           {meta.doors.map((d: any) => {

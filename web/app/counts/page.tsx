@@ -16,7 +16,7 @@ export default function Counts() {
       <Head title="Counting" actions={<button className="btn primary" disabled={busy || !sel.size} onClick={() => send([...sel])}>{sel.size ? `Count ${sel.size} location${sel.size > 1 ? "s" : ""}` : "Choose locations to count"}</button>}>
         <Term t="Cycle count">Cycle counts</Term> every day instead of one big count a year. The list puts first what sells most, was not counted for longest, or looked wrong.</Head>
       <div className="grid g4" style={{ marginBottom: 14 }}>
-        <Tile label="Records right" value={a.pct == null ? "none yet" : num(a.pct, 0)} unit={a.pct == null ? "" : "%"} sub={`${num(a.counted - a.wrong)} of ${num(a.counted)} counted locations`} />
+        <Tile label="Records right" value={a.counted < 20 ? `${num(a.counted - a.wrong)} of ${num(a.counted)}` : num(a.pct, 0)} unit={a.counted < 20 ? "" : "%"} sub={a.counted < 20 ? "a percentage follows after 20 counts" : `${num(a.counted - a.wrong)} of ${num(a.counted)} counted locations`} />
         <Tile label="Counted today" value={num(a.today)} sub={`the plan is ${data.a_day} a day`} />
         <Tile label="Open counts" value={num(data.open.length)} sub={`${data.open.filter((o: any) => o.urgent).length} urgent`} />
         <Tile label="Corrections" value={num(a.wrong)} sub="where the record was off" />

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import FloorMap, { type Cell } from "@/components/FloorMap";
-import { Chip, Head, Loading, Open, Panel, Tabs, Term, Tile, useAct, useLiveApi, useTab } from "@/components/ui";
+import { Chip, Head, Loading, Open, Panel, Tabs, Term, Tile, useAct, useLiveApi, useTab, press } from "@/components/ui";
 import { api, money, num } from "@/lib/api";
 
 function Moves() {
@@ -33,7 +33,7 @@ function Moves() {
         <button className="btn sm" disabled={busy || !quick.length} onClick={() => setSel(new Set(quick.map((m: any) => m.sku_id)))}>Choose the {quick.length} quick wins</button>
         <button className="btn sm primary" disabled={busy || !chosen.length} onClick={() => start(chosen)}>{chosen.length ? `Start ${chosen.length} move${chosen.length > 1 ? "s" : ""}` : "Start moves"}</button></>} tight>
         <table><thead><tr><th style={{ width: 36 }} /><th>Product</th><th>From</th><th>To</th><th className="num">Lines a day</th><th className="num">Saves a day</th><th className="num">Takes</th><th className="num">Pays back in</th></tr></thead>
-          <tbody>{moves.map((m: any) => <tr key={m.sku_id} className={"click" + (sel.has(m.sku_id) ? " sel" : "")} onClick={() => toggle(m.sku_id)}>
+          <tbody>{moves.map((m: any) => <tr key={m.sku_id} className={"click" + (sel.has(m.sku_id) ? " sel" : "")} {...press(() => toggle(m.sku_id))}>
             <td><input type="checkbox" aria-label={`Move ${m.name}`} checked={sel.has(m.sku_id)} readOnly tabIndex={-1} /></td><td><Open kind="sku" id={m.sku_id}>{m.name}</Open> <span className="muted tiny">{m.abc}</span></td><td className="mono">{m.from}</td><td className="mono">{m.to}{m.swap_name && <div className="muted tiny">trades places with {m.swap_name}</div>}</td><td className="num">{num(m.lines_day, 1)}</td><td className="num">{num(m.saves_min_day, 1)} min</td><td className="num">{num(m.minutes)} min</td><td className="num">{num(m.payback_days, 1)} days</td></tr>)}
             {!moves.length && <tr><td colSpan={8} className="empty">Every product is where it should be.</td></tr>}</tbody></table>
       </Panel>

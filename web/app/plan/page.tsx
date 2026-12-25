@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDetail } from "@/components/detailctx";
 import { TaskLines } from "@/components/details";
-import { Chip, Head, Kind, Loading, Meter, Open, Panel, Tabs, Term, useAct, useLiveApi, useTab } from "@/components/ui";
+import { Chip, Head, Kind, Loading, Meter, Open, Panel, Tabs, Term, useAct, useLiveApi, useTab, press } from "@/components/ui";
 import { KIND_COLOR, KIND_LABEL, SKILL_LABEL, fmtT, minsBetween, money, num, parseT, span } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -21,7 +21,7 @@ function Schedule() {
   }, [data]);
   const ready = !!data;
   useEffect(() => {
-    if (ready && range && box.current) box.current.scrollLeft = ((now - range.a) / 60000) * px - 220;
+    if (ready && range && box.current) box.current.scrollLeft = ((now - range.a) / 60000) * px - Math.min(220, box.current.clientWidth * 0.2);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, px]);
   if (!data || !range) return <Loading error={error} what="the schedule" />;
@@ -37,7 +37,7 @@ function Schedule() {
             {data.departures.map((d: any, i: number) => <span key={i} className="leaveline" style={{ left: x(d.leaves) }} title={`${d.route} leaves ${fmtT(d.leaves, "time")}`} />)}</div></div>
           {data.people.map((p: any) => (
             <div key={p.id} className="grow-row">
-              <div className="who" onClick={() => open("worker", p.id)}>{p.name}<small>{p.out ? "Out today" : p.skills.map((s: string) => SKILL_LABEL[s]).join(", ")}</small></div>
+              <div className="who" {...press(() => open("worker", p.id))}>{p.name}<small>{p.out ? "Out today" : p.skills.map((s: string) => SKILL_LABEL[s]).join(", ")}</small></div>
               <div className="lane">
                 {!p.out && <span className="gshift" style={{ left: x(p.shift[0]), width: x(p.shift[1]) - x(p.shift[0]) }} />}
                 {data.departures.map((d: any, i: number) => <span key={i} className="leaveline" style={{ left: x(d.leaves) }} />)}
@@ -72,7 +72,7 @@ function When() {
       <Panel title="When picking has to be done, truck by truck" tight>
         <table><thead><tr><th>Truck</th><th>Leaves</th><th><Term t="Cut-off">Cut-off</Term></th><th>Picked</th><th className="num">Trips left</th><th>Picking runs</th><th>To spare</th><th /></tr></thead>
           <tbody>{data.trucks.map((t: any) => (
-            <tr key={t.id} className="click" onClick={() => open("departure", t.id)}>
+            <tr key={t.id} className="click" {...press(() => open("departure", t.id))}>
               <td><b>{t.route}</b><div className="muted tiny">{t.orders} order{t.orders === 1 ? "" : "s"}, {num(t.lines)} lines</div></td><td className="mono nowrap">{fmtT(t.leaves)}</td><td className="mono nowrap">{fmtT(t.cutoff, "time")}</td>
               <td style={{ minWidth: 130 }}><Meter pct={t.picked} tone={t.late ? "bad" : ""} /><div className="muted tiny" style={{ marginTop: 3 }}>{t.picked}%{t.firm > 0 && `, ${t.firm}% handed out`}</div></td>
               <td className="num">{t.trips || ""}</td>
@@ -84,7 +84,7 @@ function When() {
       </Panel>
       <Panel title="Next trips to hand out" tight>
         <table><thead><tr><th>Trip</th><th>Starts</th><th>Person</th><th>Why together</th></tr></thead><tbody>{data.next.map((t: any) => (
-          <tr key={t.id} className="click" onClick={() => open("task", t.id)}><td className="nowrap"><Kind k={t.kind} /><div className="muted tiny">{t.what}</div></td><td className="mono nowrap">{fmtT(t.plan_start, "time")}{t.plan_start && data.now && <div className="muted tiny">in {span(Math.max(0, minsBetween(data.now, t.plan_start)))}</div>}</td><td className="nowrap">{t.worker}</td><td className="small ink2">{t.why}</td></tr>))}
+          <tr key={t.id} className="click" {...press(() => open("task", t.id))}><td className="nowrap"><Kind k={t.kind} /><div className="muted tiny">{t.what}</div></td><td className="mono nowrap">{fmtT(t.plan_start, "time")}{t.plan_start && data.now && <div className="muted tiny">in {span(Math.max(0, minsBetween(data.now, t.plan_start)))}</div>}</td><td className="nowrap">{t.worker}</td><td className="small ink2">{t.why}</td></tr>))}
           {!data.next.length && <tr><td colSpan={4} className="empty">Everything is handed out.</td></tr>}</tbody></table>
       </Panel>
     </div>
@@ -128,7 +128,7 @@ function Log() {
   if (!data) return <Loading error={error} what="the plans" />;
   return (
     <div className="panel">{data.map((p) => (
-      <details key={p.id} className="fmt" style={{ padding: "11px 16px" }}>
+      <details key={p.id} className="fmt planlog" style={{ padding: "11px 16px" }}>
         <summary><span className="mono small muted" style={{ width: 82 }}>{fmtT(p.ts)}</span><b className="grow">{p.trigger}</b>{!p.auto && <Chip label="by hand" />}<span className="small muted">{num(p.kpis.orders)} orders, {num(p.kpis.trips)} trips, {p.kpis.late ? <span style={{ color: "var(--bad2)" }}>{p.kpis.late} late</span> : "none late"}, {p.seconds} s</span></summary>
         <div className="stats" style={{ marginBottom: 12 }}>
           <div><b>{num(p.kpis.walk_ft)} ft</b><small>of walking in the trips, {num(p.kpis.alone_ft)} one by one</small></div><div><b>{num(p.kpis.work_h, 1)} h</b><small>of work left</small></div><div><b>{money(p.kpis.cost)}</b><small>labor in the plan</small></div><div><b>{fmtT(p.kpis.finish, "time")}</b><small>finished</small></div><div><b>{num(p.kpis.tries)}</b><small>plans tried</small></div>

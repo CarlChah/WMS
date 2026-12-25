@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Chip, Drawer, Head, Loading, Open, Panel, Term, Tile, useAct, useLiveApi } from "@/components/ui";
-import { Legend } from "@/components/charts";
+import { Legend, useWidth } from "@/components/charts";
 import { SKILL_COLOR, SKILL_LABEL, clock, fmtT, money, num, parseT } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -10,7 +10,8 @@ const SKILLS = Object.keys(SKILL_LABEL);
 /** Work needed each hour by kind, stacked, with the people on shift as a line over it. */
 function NeedChart({ d, before }: { d: any; before?: any }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 760, H = 230, L = 34, R = 8, T = 10, B = 24;
+  const [size, W] = useWidth();
+  const H = 230, L = 34, R = 8, T = 10, B = 24;
   const hrs: number[] = d.hours;
   const tot = hrs.map((_, i) => SKILLS.reduce((a, k) => a + (d.need[k]?.[i] || 0), 0));
   const max = Math.max(1, ...tot, ...d.have, ...(before?.have || [])) * 1.08;
@@ -19,7 +20,7 @@ function NeedChart({ d, before }: { d: any; before?: any }) {
   const line = (have: number[]) => have.map((v, i) => `${i ? "L" : "M"}${L + band * i} ${y(v)} H${L + band * (i + 1)}`).join(" ");
   const step = max > 16 ? 5 : max > 8 ? 4 : 2;
   return (
-    <div className="chart">
+    <div className="chart" ref={size}>
       <Legend items={[...SKILLS.filter((k) => (d.total[k] || 0) > 0).map((k) => ({ label: SKILL_LABEL[k], color: SKILL_COLOR[k] })), { label: "People on shift", color: "#ecebe8" }]} />
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Work needed and people on shift by hour">
         {Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step).map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="hsla(0,0%,100%,.08)" /><text x={L - 7} y={y(v) + 4} textAnchor="end" fontSize="11" fill="#8e8d89" fontFamily="var(--mono)">{v}</text></g>)}
@@ -28,7 +29,7 @@ function NeedChart({ d, before }: { d: any; before?: any }) {
           return <g key={h} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
             <rect x={L + band * i} y={T} width={band} height={H - T - B} fill={hover === i ? "hsla(0,0%,100%,.05)" : "transparent"} />
             {SKILLS.map((k) => { const v = d.need[k]?.[i] || 0; if (v < 0.02) return null; const top = y(at + v), h0 = y(at) - top; at += v; return <rect key={k} x={L + band * i + band * 0.16} y={top + 1} width={band * 0.68} height={Math.max(0.5, h0 - 1.5)} rx="1.5" fill={SKILL_COLOR[k]} />; })}
-            {(hrs.length < 16 || i % 2 === 0) && <text x={L + band * (i + 0.5)} y={H - 7} textAnchor="middle" fontSize="11" fill="#8e8d89" fontFamily="var(--mono)">{String(h).padStart(2, "0")}</text>}
+            {i % Math.ceil(24 / band) === 0 && <text x={L + band * (i + 0.5)} y={H - 7} textAnchor="middle" fontSize="11" fill="#8e8d89" fontFamily="var(--mono)">{String(h).padStart(2, "0")}</text>}
           </g>;
         })}
         {before && <path d={line(before.have)} fill="none" stroke="#8e8d89" strokeWidth="1.5" strokeDasharray="4 4" />}
@@ -116,7 +117,7 @@ export default function Labor() {
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <Tile label="Work" value={num(d.work_h, 0)} unit="hours" sub={d.basis} />
         <Tile label="People" value={num(d.staff_h, 0)} unit="hours" sub={`${d.assign.length} people, breaks and slack taken off`} />
-        <Tile label="Short" value={<span style={{ color: d.short_h > 0.3 ? "var(--bad2)" : undefined }}>{num(d.short_h, 1)}</span>} unit="hours" sub={d.short_h > 0.3 ? "that nobody on shift can do" : "every hour is covered"} />
+        <Tile label="Short" value={<span style={{ color: d.short_h > 0.3 ? "var(--bad2)" : undefined }}>{d.short_h > 0.3 ? num(d.short_h, 1) : 0}</span>} unit="hours" sub={d.short_h > 0.3 ? "that nobody on shift can do" : "every hour is covered"} />
         <Tile label="Busy" value={num((100 * d.work_h) / Math.max(1, d.staff_h), 0)} unit="%" sub="of the time people have" term="Utilization" />
       </div>
       <div className="grid split" style={{ marginBottom: 14 }}>

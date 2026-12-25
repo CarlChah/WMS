@@ -5,7 +5,7 @@ import { useLive } from "@/lib/live";
 import { AddressFields } from "./records";
 import { DetailCtx, useDetail, type DetailKind } from "./detailctx";
 import { Columns } from "./charts";
-import { Chip, Drawer, Kind, Loading, Open, Risk, Term, useAct, useLiveApi } from "./ui";
+import { Chip, Drawer, Kind, Loading, Open, press, Risk, Term, useAct, useLiveApi } from "./ui";
 
 /** Keeps the open side panels in a stack, so a product opened from an order leads back to the order. */
 export function DetailProvider({ children }: { children: React.ReactNode }) {
@@ -30,7 +30,7 @@ export function TaskLines({ tasks, who = true }: { tasks: any[]; who?: boolean }
   if (!tasks.length) return <div className="muted small">No work planned.</div>;
   return (
     <div className="scroll"><table><tbody>{tasks.map((t) => (
-      <tr key={t.id} className="click" onClick={() => open("task", t.id)}>
+      <tr key={t.id} className="click" {...press(() => open("task", t.id))}>
         <td className="nowrap"><Kind k={t.kind} /><div className="muted tiny mono">{t.number}</div></td>
         <td>{t.what}{who && t.worker && <div className="muted tiny">{t.worker}</div>}</td>
         <td className="nowrap mono small">{fmtT(t.start || t.plan_start, "time")}{(t.end || t.plan_end) && ` to ${fmtT(t.end || t.plan_end, "time")}`}</td>
@@ -276,7 +276,7 @@ function DepartureView({ id, onClose, back }: P) {
       </div>}
       {d.orders.length > 0 && <div className="row wrap mt"><span className="small muted">Print</span><a className="btn sm" href={`/print?what=slips&departure_id=${id}`} target="_blank" rel="noreferrer">Packing slips</a><a className="btn sm" href={`/print?what=labels&departure_id=${id}`} target="_blank" rel="noreferrer">Shipping labels</a></div>}
       <H>Orders</H>
-      <div className="scroll"><table><thead><tr><th>Order</th><th>Customer</th><th className="num">Lines</th><th>Ready</th><th /></tr></thead><tbody>{d.orders.map((o: any) => <tr key={o.id} className="click" onClick={() => open("order", o.id)}><td className="mono">{o.number}</td><td>{o.customer}</td><td className="num">{num(o.lines)}</td><td className="mono small">{fmtT(o.eta, "time")}</td><td className="nowrap"><Chip s={o.status} /> {d.status === "open" && o.risk !== "ok" && <Risk risk={o.risk} />}</td></tr>)}</tbody></table></div>
+      <div className="scroll"><table><thead><tr><th>Order</th><th>Customer</th><th className="num">Lines</th><th>Ready</th><th /></tr></thead><tbody>{d.orders.map((o: any) => <tr key={o.id} className="click" {...press(() => open("order", o.id))}><td className="mono">{o.number}</td><td>{o.customer}</td><td className="num">{num(o.lines)}</td><td className="mono small">{fmtT(o.eta, "time")}</td><td className="nowrap"><Chip s={o.status} /> {d.status === "open" && o.risk !== "ok" && <Risk risk={o.risk} />}</td></tr>)}</tbody></table></div>
     </Frame>
   );
 }

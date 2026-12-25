@@ -288,7 +288,7 @@ def done_receive(w: World, t: M.Task, who: str, got) -> None:
         w.alert("receipt", f"{i.number} from {i.supplier} is not as announced: {'; '.join(off[:4])}{' and more' if len(off) > 4 else ''}.", "inbound", i.id, "amber")
         w.log("receipt", f"{i.number}: {'; '.join(off)}.", "inbound", i.id, who)
     i.left -= len(t.data["pallets"])
-    w.dirty(f"{len(t.data['pallets'])} pallets received from {i.supplier}")
+    w.dirty(f"{len(t.data['pallets'])} pallet{'s' if len(t.data['pallets']) != 1 else ''} received from {i.supplier}")
     if i.left <= 0:
         i.status, i.done = "received", w.now
         w.inbound.pop(i.id)
@@ -393,7 +393,8 @@ def ship_short(w: World, o: M.Order, actor: str = "system") -> bool:
     if not any(ln.short for ln in w.lines[o.id]):
         return False
     o.short = True
-    w.log("ship_short", f"{o.number} ships without {sum(ln.short for ln in w.lines[o.id])} units that are out of stock.", "order", o.id, actor)
+    n = sum(ln.short for ln in w.lines[o.id])
+    w.log("ship_short", f"{o.number} ships without {n} unit{'s that are' if n != 1 else ' that is'} out of stock.", "order", o.id, actor)
     w.clear_alerts("short", o.id, "Shipped short")
     settle(w, o)
     return True
@@ -434,7 +435,7 @@ def depart(w: World, d: M.Departure) -> None:
             why = "no stock" if any(ln.short for ln in w.lines[o.id]) else "not ready"
             w.log("missed", f"{o.number} for {cust.name} missed its {clock(w.now)} truck ({why}). It goes on the next one, {nxt.leaves.strftime('%a %H:%M')}.", "order", o.id)
     if late:
-        w.dirty(f"{len(late)} orders moved to the next {d.route} truck")
+        w.dirty(f"{len(late)} order{'s' if len(late) != 1 else ''} moved to the next {d.route} truck")
 
 
 # ------------------------------------------------------------------------------- receiving and storage

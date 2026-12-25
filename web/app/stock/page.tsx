@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useDetail } from "@/components/detailctx";
 import { FLAG } from "@/components/details";
 import { ProductForm, RecordFile } from "@/components/records";
-import { Chip, Head, Loading, Term, Tile, useLiveApi } from "@/components/ui";
+import { Chip, Head, Loading, Term, Tile, useLiveApi, press } from "@/components/ui";
 import { compact, download, num } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -38,7 +38,7 @@ export default function Stock() {
       <div className="panel scroll">
         {!data ? <Loading error={error} what="stock" /> : <>
           <table><thead><tr><th>Product</th><th><Term t="ABC">Class</Term></th><th>Picked from</th><th className="num">On hand</th><th className="num">Wanted</th><th className="num">Coming</th><th className="num">A day</th><th className="num">Days left</th><th /></tr></thead>
-            <tbody>{data.rows.map((k: any) => <tr key={k.id} className="click" onClick={() => open("sku", k.id)}>
+            <tbody>{data.rows.map((k: any) => <tr key={k.id} className="click" {...press(() => open("sku", k.id))}>
               <td>{k.name}<div className="muted tiny mono">{[k.code, k.family].filter(Boolean).join(" · ")}</div></td><td>{k.abc}</td><td className="mono small">{k.loc || "reserve"}{k.loc && k.face < k.face_min && <div className="tiny" style={{ color: "var(--warn2)" }}>{num(k.face)} left there</div>}</td>
               <td className="num">{num(k.on_hand)}{k.held > 0 && <div className="tiny muted">{num(k.held)} held</div>}</td><td className="num">{num(k.waiting)}</td><td className="num">{k.coming ? num(k.coming) : ""}</td><td className="num">{num(k.units_day, k.units_day < 10 ? 1 : 0)}</td>
               <td className="num" style={{ color: k.days_left != null && k.days_left < k.lead_days ? "var(--bad2)" : undefined }}>{k.days_left == null ? "" : k.days_left > 365 ? "365+" : num(k.days_left, 1)}</td>

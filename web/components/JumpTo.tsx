@@ -1,4 +1,5 @@
 "use client";
+import { useDialogFocus } from "./ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SKILL_LABEL, STATUS_LABEL, api, fmtT, num } from "@/lib/api";
@@ -77,6 +78,7 @@ export default function JumpTo({ guest, onClose }: { guest: boolean; onClose: ()
   useEffect(() => {
     list.current?.querySelector<HTMLElement>("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   }, [at]);
+  const box = useDialogFocus();
   const pick = (h?: Hit) => {
     if (!h) return;
     onClose();
@@ -91,7 +93,7 @@ export default function JumpTo({ guest, onClose }: { guest: boolean; onClose: ()
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <div className="jump" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey}>
+      <div className="jump" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey}>
         <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a screen, order, product, location or person"
           role="combobox" aria-expanded="true" aria-controls="jump-list" aria-activedescendant={hits[at] ? "jump-" + hits[at].key : undefined} />
         <div className="jumplist" id="jump-list" role="listbox" ref={list}>

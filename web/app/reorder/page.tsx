@@ -32,6 +32,9 @@ export default function Reorder() {
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <Tile label="Products to order" value={num(sum((s) => s.items.length))} /><Tile label="Suppliers" value={num(data.length)} /><Tile label="Pallets" value={num(sum((s) => s.pallets))} /><Tile label="Value" value={money(sum((s) => s.cost))} />
       </div>
+      {sum((s) => s.best) > sum((s) => s.pallets) && <div className="note" style={{ marginBottom: 14 }}>{data[0].room >= sum((s) => s.pallets)
+        ? <>Fewer, larger deliveries would be cheapest ({num(sum((s) => s.best))} pallets), but <Term t="Reserve">reserve</Term> has room for about {num(data[0].room)} when they arrive. The quantities below fit.</>
+        : <><Term t="Reserve">Reserve</Term> has room for about {num(data[0].room)} pallets when these arrive. The quantities below are the least that keeps every product in stock, and that is still more than fits. Order the most urgent ones first, or spread the deliveries.</>}</div>}
       <div className="grid g2 stack" style={{ alignItems: "start" }}>{data.map((s) => <Supplier key={s.supplier} s={s} />)}</div>
       {!data.length && <div className="panel empty">Nothing is below its order point.</div>}
     </div>
