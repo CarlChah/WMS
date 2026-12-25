@@ -515,8 +515,9 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
     tot = sum(s["lines_day"] for s in skus) or 1.0
     for s in skus:
         s["pop"] = round(s["lines_day"] / tot, 7)
-    rep.summary = {"products": len(skus), "locations": len(b["locations"]) - 1, "stock": len(stock), "customers": len(clist), "people": len(workers), "orders": len(os), "lines": sum(len(o["lines"]) for o in os), "deliveries": len(inbound), "trucks": len(routes), "start": start.isoformat()}
-    return {"company": company or re.sub(r"\.xlsx?$", "", filename, flags=re.I).replace("_", " ").strip()[:120] or "My warehouse", "start": start.isoformat(), "seed": 7, "source": "upload", **b, "skus": [{k: v for k, v in s.items() if k[0] != "_"} for s in skus], "stock": stock, "customers": clist, "routes": routes, "workers": workers,
+    company = company or re.sub(r"\.xlsx?$", "", filename, flags=re.I).replace("_", " ").strip()[:120] or "My warehouse"
+    rep.summary = {"company": company, "products": len(skus), "locations": len(b["locations"]) - 1, "stock": len(stock), "customers": len(clist), "people": len(workers), "orders": len(os), "lines": sum(len(o["lines"]) for o in os), "deliveries": len(inbound), "trucks": len(routes), "start": start.isoformat()}
+    return {"company": company, "start": start.isoformat(), "seed": 7, "source": "upload", **b, "skus": [{k: v for k, v in s.items() if k[0] != "_"} for s in skus], "stock": stock, "customers": clist, "routes": routes, "workers": workers,
             "orders": os, "inbound": list(inbound.values()), "settings": settings}
 
 
