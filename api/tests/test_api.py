@@ -616,3 +616,13 @@ def test_a_kit_list_in_an_upload():
     assert rep["ok"], rep["errors"]
     assert dict(map(tuple, ds["orders"][0]["lines"])) == {"P1": 3, "P2": 4} and ds["orders"][0]["kits"][0]["qty"] == 2
     assert {s["code"] for s in ds["skus"]} == {"P1", "P2"}
+
+
+def test_a_report_from_the_floor(client):
+    wid = ok(client.get("/api/meta"))["workers"][0]["id"]
+    loc = ok(client.get("/api/stock?limit=1"))["rows"][0]["loc"]
+    ok(client.post(f"/api/floor/report?worker_id={wid}", json={"loc": loc.lower(), "what": "count"}))
+    assert client.post(f"/api/floor/report?worker_id={wid}", json={"loc": loc, "what": "count"}).status_code == 409
+    ok(client.post(f"/api/floor/report?worker_id={wid}", json={"loc": loc, "what": "other", "note": "Bent beam"}))
+    assert any("Bent beam" in a["message"] for a in ok(client.get("/api/tower"))["alerts"])
+    assert client.post(f"/api/floor/report?worker_id={wid}", json={"loc": "ZZ", "what": "count"}).status_code == 400

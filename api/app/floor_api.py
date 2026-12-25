@@ -73,7 +73,7 @@ def me(wid: int = Depends(me_id), db: Session = Depends(dbm.get_db)):
 
 @router.post("/{action}")
 def act(action: str, body: dict = Body(default={}), wid: int = Depends(me_id)):
-    """signin | signout | next | stop (one stop confirmed) | done | skip (cannot do it now)"""
+    """signin | signout | next | stop (one stop confirmed) | done | skip (cannot do it now) | report (something is wrong at a location)"""
     with LOCK, dbm.session_scope() as db:
         floor.catch_up(db)
         w = World(db)
@@ -133,6 +133,19 @@ def act(action: str, body: dict = Body(default={}), wid: int = Depends(me_id)):
             ops.put_back(w, t)
             t.boost = -1
             w.log("skip", f"{x.name} put {t.number} back: {str(body.get('reason') or 'no reason given')[:120]}.", "task", t.id, x.name)
+        elif action == "report":  # something is wrong at a location: count it soon, or tell the office
+            code, note = str(body.get("loc") or "").strip().upper(), " ".join(str(body.get("note") or "").split())[:200]
+            l = next((l for l in w.locs.values() if l.code.upper() == code), None)
+            if l is None:
+                bad(f"There is no location {code or 'without a code'}. Scan its label or type it as printed.")
+            if body.get("what") == "count":
+                if floor.add_count(w, l.id, f"{x.name} says the stock here is not right{': ' + note if note else ''}.", urgent=True) is None:
+                    bad(f"{l.code} is already on the list to be counted.", 409)
+            else:
+                if not note:
+                    bad("Say in a few words what is wrong.")
+                w.alert("report", f"{x.name} at {l.code}: {note}", "location", l.id)
+            w.log("report", f"{x.name} reported {l.code}{': ' + note if note else ''}.", "location", l.id, x.name)
         else:
             bad("Unknown action.", 404)
         floor.settle_now(db, w)

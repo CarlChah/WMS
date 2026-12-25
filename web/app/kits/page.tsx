@@ -42,7 +42,7 @@ export default function Kits() {
           <table><thead><tr><th>Kit</th><th>What goes in</th><th className="num">Can be made now</th><th className="num">Sold, 30 days</th><th className="num">Cost of the parts</th><th /></tr></thead>
             <tbody>{data.map((k) => <tr key={k.id}>
               <td>{k.name}<div className="muted tiny mono">{k.code}</div></td>
-              <td>{k.parts.map((p: any) => <div key={p.sku_id} style={{ padding: "2px 0" }}><span className="mono">{p.qty}</span> × <Open kind="sku" id={p.sku_id}>{p.name}</Open> <span className="muted small">{num(p.free)} free</span> {p.limit && k.can_make < 50 && <Chip label="Runs out first" tone={k.can_make ? "warn" : "bad"} />}</div>)}</td>
+              <td style={{ minWidth: 240 }}>{k.parts.map((p: any) => <div key={p.sku_id} style={{ padding: "2px 0" }}><span className="mono">{p.qty}</span> × <Open kind="sku" id={p.sku_id}>{p.name}</Open> <span className="muted small">{num(p.free)} free</span> {p.limit && k.can_make < 50 && <Chip label="Runs out first" tone={k.can_make ? "warn" : "bad"} />}</div>)}</td>
               <td className="num" style={{ color: k.can_make ? undefined : "var(--bad2)" }}>{num(k.can_make)}</td><td className="num">{num(k.sold)}</td><td className="num">{money(k.value, 2)}</td>
               <td className="right"><button className="btn sm" onClick={() => setEdit(k)}>Change</button></td></tr>)}
               {!data.length && <tr><td colSpan={6} className="empty">No kits yet. Make one here, or add a Kits sheet to your upload.</td></tr>}</tbody></table>}

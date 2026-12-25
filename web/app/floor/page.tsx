@@ -98,6 +98,23 @@ function Other({ t, busy, act }: { t: any; busy: boolean; act: (a: string, b?: a
     </>);
 }
 
+/** Something is wrong at a location: have it counted, or tell the office. */
+function Report({ busy, act, at }: { busy: boolean; act: (a: string, b?: any) => Promise<any>; at: string }) {
+  const [open, setOpen] = useState(false);
+  const [loc, setLoc] = useState("");
+  const [note, setNote] = useState("");
+  const [said, setSaid] = useState("");
+  const send = async (what: string) => { if (await act("report", { loc, note, what })) { setSaid(what === "count" ? `${loc} will be counted soon. Thank you.` : "The office sees it now. Thank you."); setOpen(false); setNote(""); beep(true); } };
+  if (!open) return <div style={{ marginTop: 16 }}>{said && <div className="note good" style={{ marginBottom: 8 }}>{said}</div>}<button className="pill" style={{ height: 44 }} onClick={() => { setLoc(at); setSaid(""); setOpen(true); }}>Something wrong at a location?</button></div>;
+  const big = { height: 48, fontSize: 18, width: "100%" };
+  return (
+    <div className="fcard" style={{ marginTop: 16, display: "grid", gap: 10 }}>
+      <label className="field"><span>Location, scanned or typed</span><input type="text" style={big} value={loc} autoCapitalize="characters" onChange={(e) => setLoc(e.target.value.toUpperCase())} /></label>
+      <label className="field"><span>What is wrong</span><input type="text" style={big} maxLength={200} placeholder="Empty, wrong product, damaged rack" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      <div className="row wrap"><button className="pill" style={{ height: 48 }} disabled={busy || !loc} onClick={() => send("count")}>The stock is not right</button><button className="pill" style={{ height: 48 }} disabled={busy || !loc || !note} onClick={() => send("office")}>Tell the office</button><button className="pill" style={{ height: 48 }} onClick={() => setOpen(false)}>Cancel</button></div>
+    </div>);
+}
+
 /** One person's screen: one task at a time, big enough to read at arm's length. */
 export default function Floor() {
   const { me, signOut } = useAuth();
@@ -161,6 +178,7 @@ export default function Floor() {
           <div className="fbar"><button className="fbtn go" disabled={busy || !w.on} onClick={() => act("next")}>Give me the next task</button></div>
         </>
       )}
+      {w.manual && <Report busy={busy} act={act} at={t?.data.stops?.find((x: any) => x.got === undefined)?.loc || t?.data.from || t?.data.loc || ""} />}
       <div className="row between muted small" style={{ marginTop: 16 }}><span>{num(s.today.tasks)} tasks, {num(s.today.lines)} lines today</span><span>{s.today.perf ? `${s.today.perf}% of standard` : ""}</span><span>{num(s.today.miles, 1)} mi</span></div>
     </div>
   );

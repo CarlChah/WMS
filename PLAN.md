@@ -52,13 +52,13 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] Customers and products added or changed while it runs, one by one or from a file (`records.py`, `/customers`, Inventory). New ones are also kept in the saved upload
 - [x] Street addresses on customers and on single orders (`address.py`), on labels and slips, and a stop of their own in TMS booking
 - [x] Kits (`kits.py`, `/kits`): parts become order lines when the order comes in, packing gets the time and the instructions
+- [x] A person on the floor can report a location: it is counted soon, or the office gets an alert
 - [ ] Online on Render: `render.yaml` is written but has not been used yet
 
 ## Next, best first
 
-1. Counts and returns started from the floor phone (today the office starts them).
-2. Carrier rates and tracking numbers on parcel labels. Needs a carrier account, so Carl decides.
-3. Kits with case-picked parts, and kits made ahead into stock.
+1. Carrier rates and tracking numbers on parcel labels. Needs a carrier account, so Carl decides.
+2. Kits with case-picked parts, and kits made ahead into stock.
 
 ## Working on it
 
