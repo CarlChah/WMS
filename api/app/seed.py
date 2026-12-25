@@ -83,7 +83,7 @@ TOWNS = [("Worcester", "MA"), ("Springfield", "MA"), ("Lowell", "MA"), ("Quincy"
          ("Concord", "NH"), ("Newport", "RI")]
 ROUTES = [  # the trucks of every day
     {"route": "North stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["10:30"]}, {"route": "Boston stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["12:00"]},
-    {"route": "South stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["13:30"]}, {"route": "West stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["15:30"]},
+    {"route": "South stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["17:00"]}, {"route": "West stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["19:00"]},
     {"route": "Wholesale", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["14:30", "19:00"]},
     {"route": "Parcel", "carrier": "Parcel carrier", "kind": "parcel", "times": ["12:30", "16:30", "20:00"]},
 ]
@@ -132,7 +132,7 @@ def _products(r: random.Random) -> list[dict]:
     return out
 
 
-VOLUME = {"stores": 54, "store_case": 18, "store_each": 8, "wholesale": 22, "wholesale_lines": 8, "online": 520, "online_lines": 1.9}
+VOLUME = {"stores": 54, "store_case": 21, "store_each": 8, "wholesale": 22, "wholesale_lines": 8, "online": 760, "online_lines": 1.9}
 
 
 def _expected(p: dict) -> tuple[float, float]:
@@ -271,12 +271,13 @@ def day_orders(seed: int, day: date, skus: list, pop: dict[int, float], customer
     for c in customers:
         if c.channel == "store" and r.random() < min(1.0, 0.92 * wd):
             items = draw("case", max(2, round(r.gauss(VOLUME["store_case"], 4)))) + draw("each", max(0, round(r.gauss(VOLUME["store_each"], 2))))
+            a, b = (10, 330) if c.route in ("North stores", "Boston stores") else (330, 870)  # the evening trucks take orders until the middle of the afternoon
             late = r.random() < 0.08
-            out.append({"customer": c, "created": mid + timedelta(minutes=r.randint(450, 720) if late else r.randint(10, 330)), "lines": [(s, _qty(r, s, "store")) for s in items]})
+            out.append({"customer": c, "created": mid + timedelta(minutes=r.randint(450, 900) if late else r.randint(a, b)), "lines": [(s, _qty(r, s, "store")) for s in items]})
     whole = [c for c in customers if c.channel == "wholesale"]
     for _ in range(round(VOLUME["wholesale"] * wd) if whole else 0):
         items = draw("case", max(1, round(r.gauss(VOLUME["wholesale_lines"], 3))))
-        out.append({"customer": r.choice(whole), "created": mid + timedelta(minutes=r.randint(10, 340) if r.random() < 0.6 else r.randint(400, 900)), "lines": [(s, _qty(r, s, "wholesale")) for s in items]})
+        out.append({"customer": r.choice(whole), "created": mid + timedelta(minutes=r.randint(10, 340) if r.random() < 0.45 else r.randint(400, 960)), "lines": [(s, _qty(r, s, "wholesale")) for s in items]})
     web = [c for c in customers if c.channel == "online"]
     for _ in range(round(VOLUME["online"] * wd) if web else 0):
         h = r.choices(range(24), HOURS)[0]
@@ -324,4 +325,24 @@ def day_inbound(seed: int, day: date, wants: list[tuple], limit_pallets: int = 2
             exp = (day + timedelta(days=int(s.shelf_days * r.uniform(0.85, 1.0)))).isoformat() if s.shelf_days else None
             lines.append({"sku_id": s.id, "qty": k * s.per_pallet, "pallets": k, "lot": f"L{day.strftime('%y%m%d')}{r.randint(10, 99)}", "expiry": exp})
         out.append({"supplier": sup, "appt": appt, "arrives": max(mid, appt + timedelta(minutes=slip)), "lines": lines, "pallets": sum(k for _, k in items), "chilled": zone == "chilled"})
+    return out
+
+
+def past_days(seed: int, start: date, n: int = 14) -> list[dict]:
+    """Results of the two weeks before the sample starts, so the reports have something to compare with. Shaped after days this
+    warehouse really runs: busier at the start of the week, and a little better every day as the crew learns the new system."""
+    r = random.Random(f"past-{seed}")
+    share = {"case": (0.38, 60), "each": (0.21, 88), "replen": (0.09, 160), "pack": (0.18, 88), "receive": (0.04, 20), "putaway": (0.03, 100), "load": (0.035, 78), "pallet": (0.025, 80), "count": (0.01, 14)}
+    out = []
+    for i in range(n, 0, -1):
+        day = start - timedelta(days=i)
+        wd = (1.1, 1.0, 1.0, 1.05, 1.1, 0.8, 0.65)[day.weekday()] * r.uniform(0.95, 1.05)
+        slow = 1 + 0.012 * i + r.uniform(-0.03, 0.03)
+        shipped = round(690 * wd)
+        lines, hours = round(3000 * wd), 68 * wd * slow
+        missed, short = round(shipped * (0.004 + 0.0012 * i) * r.uniform(0.5, 1.5)), round(shipped * 0.021 * r.uniform(0.6, 1.4))
+        cost = hours / 0.88 * 27
+        kinds = {k: {"tasks": round(t * wd), "units": 0, "lines": 0, "hours": round(hours * s, 1), "std_hours": round(hours * s / slow, 1), "feet": 0, "empty_ft": 0} for k, (s, t) in share.items()}
+        out.append({"day": day, "data": {"shipped": shipped, "on_time": shipped - missed, "full": shipped - short, "perfect": shipped - min(shipped, missed + short), "lines": lines, "hours": round(hours, 1), "labor_cost": round(cost),
+                                         "cost_order": round(cost / shipped, 2), "lines_hour": round(lines / (hours * 0.61), 1), "dock_pallets": round(100 * wd), "kinds": kinds}})
     return out

@@ -67,8 +67,9 @@ def test_a_new_order_is_planned_with_the_others(client):
     assert got["extra_ft"] <= got["alone_ft"]  # joining others never walks further than a trip of its own
     o = ok(client.get(f"/api/orders/{got['id']}"))
     assert o["tasks"] and o["eta"]
-    step(client, 300)
-    assert ok(client.get(f"/api/orders/{got['id']}"))["status"] in ("packed", "shipped")
+    step(client, 400)  # past 12:30, when its truck leaves
+    done = ok(client.get(f"/api/orders/{got['id']}"))
+    assert done["status"] == "shipped" and done["eta"] <= done["due"]
 
 
 def test_order_actions(client):

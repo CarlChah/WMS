@@ -42,7 +42,7 @@ function NeedChart({ d, before }: { d: any; before?: any }) {
 /** Who does which work in which hour, as the staffing model puts it. */
 function Assign({ d }: { d: any }) {
   return (
-    <div className="scroll"><table style={{ minWidth: 560 }}><thead><tr><th>Person</th>{d.hours.map((h: number) => <th key={h} className="center" style={{ padding: "9px 2px" }}>{String(h).padStart(2, "0")}</th>)}</tr></thead>
+    <div className="scroll"><table style={{ minWidth: 560 }}><thead><tr><th className="person-col">Person</th>{d.hours.map((h: number) => <th key={h} className="center" style={{ padding: "9px 2px" }}>{String(h).padStart(2, "0")}</th>)}</tr></thead>
       <tbody>{d.assign.map((p: any) => <tr key={p.id}><td className="nowrap" style={{ padding: "4px 12px" }}>{p.id > 0 ? <Open kind="worker" id={p.id}>{p.name}</Open> : <b>{p.name}</b>}</td>{d.hours.map((h: number) => { const k = p.hours[String(h)]; return <td key={h} style={{ padding: "4px 1px" }}>{k && <div title={`${p.name}, ${clock(h * 60)}: ${SKILL_LABEL[k]}`} style={{ height: 18, borderRadius: 3, background: SKILL_COLOR[k] }} />}</td>; })}</tr>)}</tbody></table></div>
   );
 }

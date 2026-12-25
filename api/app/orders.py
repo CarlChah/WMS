@@ -135,7 +135,7 @@ def effect(w: World, o: M.Order, p: M.Plan, before: dict) -> dict:
     return {"number": o.number, "due": iso(o.due), "eta": iso(o.eta), "route": dep.route if dep else "", "on_time": bool(o.eta and o.eta <= o.due), "slack_min": round((o.due - o.eta).total_seconds() / 60) if o.eta else None, "tasks": trips,
             "extra_ft": round(extra), "alone_ft": round(alone), "saved_min": round(alone_s / 60, 1), "saved_usd": round(alone_s / 3600 * w.cfg.wage, 2),
             "short": [{"sku": w.skus[l.sku_id].code, "name": w.skus[l.sku_id].name, "short": l.short, "qty": l.qty} for l in ls if l.short],
-            "late_before": before.get("late", 0), "late_after": k["late"], "finish_before": before.get("finish"), "finish_after": k["finish"], "changes": p.changes, "seconds": p.seconds, "orders": k["orders"]}
+            "late_before": before.get("late", 0), "late_after": k["late"], "finish_before": before.get("finish"), "finish_after": k["finish"], "changes": [c for c in p.changes if c.get("entity_id") == o.id and c.get("entity") == "order" or c["kind"] in ("late", "short", "stock")], "seconds": p.seconds, "orders": k["orders"]}
 
 
 @router.post("/api/orders/preview")

@@ -254,7 +254,7 @@ def reorder(db: Session = Depends(dbm.get_db)):
             q = max(r["order_qty"], r["reorder_at"] - r["on_hand"] - r["coming"])
             n = max(1, -(-q // k.per_pallet))
             by[k.supplier or "No supplier"].append({**{x: r[x] for x in ("id", "code", "name", "on_hand", "coming", "units_day", "days_left", "reorder_at", "safety", "lead_days", "waiting")}, "pallets": n, "qty": n * k.per_pallet, "cost": round(n * k.per_pallet * k.value),
-                                                     "why": f"{r['on_hand'] + r['coming']} left or coming, and {r['reorder_at']} are needed to last the {k.lead_days:.0f} days until a delivery with {r['safety']} to spare."})
+                                                     "why": f"{r['on_hand'] + r['coming']} left or coming, and {r['reorder_at']} are needed to last the {k.lead_days:.0f} day{"s" if round(k.lead_days) != 1 else ""} until a delivery with {r['safety']} to spare."})
     out = [{"supplier": s, "pallets": sum(i["pallets"] for i in v), "cost": sum(i["cost"] for i in v), "lead_days": max(i["lead_days"] for i in v), "items": sorted(v, key=lambda i: i["days_left"] if i["days_left"] is not None else 0)} for s, v in by.items()]
     return sorted(out, key=lambda s: -s["pallets"])
 

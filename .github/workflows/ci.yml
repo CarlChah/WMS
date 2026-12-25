@@ -1,0 +1,78 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: wms
+          POSTGRES_PASSWORD: wms
+          POSTGRES_DB: wms
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U wms" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements-dev.txt
+      - run: pip install -r api/requirements-dev.txt -e engine
+      - name: Engine tests
+        run: pytest -q
+        working-directory: engine
+      - name: API tests (SQLite)
+        run: pytest -q -n 2
+        working-directory: api
+      - name: API tests (PostgreSQL)
+        run: pytest -q tests/test_api.py -k "apart or new_order or own_data"
+        working-directory: api
+        env:
+          WMS_TEST_DATABASE_URL: postgresql://wms:wms@localhost:5432/wms
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: The API wants a sign-in, then serves a private sample warehouse whose clock moves
+        run: |
+          curl -fsS http://localhost:8000/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/meta)" = "401"
+          TOKEN=$(curl -fsS -X POST http://localhost:8000/api/auth/guest | python3 -c "import sys, json; print(json.load(sys.stdin)['token'])")
+          AUTH="Authorization: Bearer $TOKEN"
+          curl -fsS -H "$AUTH" -X POST http://localhost:8000/api/sim/step -H 'content-type: application/json' -d '{"minutes":120}' >/dev/null
+          curl -fsS -H "$AUTH" http://localhost:8000/api/meta >/dev/null
+          curl -fsS -H "$AUTH" http://localhost:8000/api/orders | grep -q '"total"'
+      - name: The web app answers
+        run: |
+          for i in $(seq 1 20); do curl -fsS http://localhost:3000/signin -o /tmp/signin.html && break || sleep 3; done
+          grep -q "Gehirn" /tmp/signin.html
+          curl -fsS http://localhost:3000/plan >/dev/null
+      - name: Logs if anything failed
+        if: failure()
+        run: docker compose logs --tail 200

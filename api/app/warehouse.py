@@ -83,6 +83,8 @@ def load(db: Session, ds: dict) -> M.Company:
     r = random.Random(st.seed)
     _bulk(db, M.Location, [{**l, "last_count": start - timedelta(days=r.randint(5, 80)), "touches": 0, "shorts": 0} for l in ds["locations"]])
     _bulk(db, M.Door, ds["doors"])
+    if ds.get("source") == "sample":
+        _bulk(db, M.DayStat, seed.past_days(st.seed, start.date()))
     _bulk(db, M.Customer, ds["customers"])
     db.flush()
     loc = {c: i for c, i in db.execute(select(M.Location.code, M.Location.id))}

@@ -60,13 +60,16 @@ export default function JumpTo({ guest, onClose }: { guest: boolean; onClose: ()
         if (!text || m(`${i.label} ${i.hint} ${i.words || ""} ${g.label}`)) out.push({ key: "s" + i.href, group: "Screens", title: i.label, sub: i.hint, go: go(i.href) });
     if (text.length < 2) return out;
     const screens = out.splice(0, out.length).slice(0, PER_GROUP);
-    for (const o of found.orders) out.push({ key: "o" + o.id, group: "Orders", title: o.number, sub: `${o.customer} · leaves ${fmtT(o.due)} · ${STATUS_LABEL[o.status] || o.status}`, go: () => open("order", o.id) });
-    for (const k of found.skus) out.push({ key: "k" + k.id, group: "Products", title: k.code, sub: `${k.name} · ${num(k.on_hand)} on hand`, go: () => open("sku", k.id) });
-    for (const l of found.locs) out.push({ key: "l" + l.id, group: "Locations", title: l.code, sub: l.sku ? `${l.sku} ${l.name} · ${num(l.qty)}` : l.blocked ? "Out of use" : "Empty", go: l.sku_id ? () => open("sku", l.sku_id) : go("/storage?tab=locations&q=" + l.code) });
+    // people and products first for a word, orders first for a number
+    const orders: Hit[] = found.orders.map((o) => ({ key: "o" + o.id, group: "Orders", title: o.number, sub: `${o.customer} · leaves ${fmtT(o.due)} · ${STATUS_LABEL[o.status] || o.status}`, go: () => open("order", o.id) }));
     out.push(...(meta?.workers || []).filter((x: any) => m(x.name)).slice(0, PER_GROUP).map((x: any) => (
       { key: "w" + x.id, group: "People", title: x.name, sub: x.skills.map((s: string) => SKILL_LABEL[s]).join(", "), go: () => open("worker", x.id) })));
+    for (const k of found.skus) out.push({ key: "k" + k.id, group: "Products", title: k.code, sub: `${k.name} · ${num(k.on_hand)} on hand`, go: () => open("sku", k.id) });
+    for (const l of found.locs) out.push({ key: "l" + l.id, group: "Locations", title: l.code, sub: l.sku ? `${l.sku} ${l.name} · ${num(l.qty)}` : l.blocked ? "Out of use" : "Empty", go: l.sku_id ? () => open("sku", l.sku_id) : go("/storage?tab=locations&q=" + l.code) });
+    if (/\d/.test(text)) out.unshift(...orders);
     out.push(...(meta?.customers || []).filter((c: any) => m(`${c.name} ${c.code}`)).slice(0, PER_GROUP).map((c: any) => (
       { key: "c" + c.id, group: "Customers", title: c.name, sub: `Orders on ${c.route}`, go: go("/orders?q=" + encodeURIComponent(c.name)) })));
+    if (!/\d/.test(text)) out.push(...orders);
     return [...out, ...screens];
   }, [q, found, meta, guest, router, open]);
 

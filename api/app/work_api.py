@@ -143,9 +143,12 @@ def picking(db: Session = Depends(dbm.get_db)):
     """The same day of orders picked in different ways: how far people walk and what it costs."""
     w = World(db)
     day = w.now.date()
-    key = (w.st.company_id, "picking", day, len(w.orders), w.cfg.each_orders, w.cfg.case_orders, w.cfg.jack_pallets, w.cfg.zones, w.cfg.spread_min, w.cfg.wage, hash(str((w.st.settings or {}).get("standards"))))
-    if key in derived:
-        rows = derived[key]
+    key = (w.st.company_id, "picking", day, w.cfg.each_orders, w.cfg.case_orders, w.cfg.jack_pallets, w.cfg.zones, w.cfg.spread_min, w.cfg.wage, hash(str((w.st.settings or {}).get("standards"))))
+    at, rows = derived.get(key, (None, None))
+    if at is None or w.now - at > timedelta(hours=1):  # it takes a second or two, and an hour of orders hardly changes it
+        rows = None
+    if rows:
+        pass
     else:
         js, n = day_jobs(w, day)
         rows = {"orders": n, "kinds": {}}
@@ -162,7 +165,7 @@ def picking(db: Session = Depends(dbm.get_db)):
             rows["kinds"][kind] = {"orders": len(js[kind]), "lines": sum(len(j.stops) for j in js[kind]), "rows": res}
         for k in [k for k in derived if k[:2] == key[:2]]:
             derived.pop(k)
-        derived[key] = rows
+        derived[key] = (w.now, rows)
     return {**rows, "now": {"case": w.cfg.pick_case, "each": w.cfg.pick_each, "route": w.cfg.route, "release": w.cfg.release, "ahead_min": w.cfg.ahead_min, "wave_min": w.cfg.wave_min, "each_orders": w.cfg.each_orders, "case_orders": w.cfg.case_orders}}
 
 

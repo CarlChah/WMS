@@ -5,7 +5,7 @@ import { useLive, type Person } from "@/lib/live";
 import { useDetail } from "./detailctx";
 
 export type Cell = { aisle: number; bay: number; x: number; y: number; zone: string; shelf: boolean; hazmat: boolean; lines: number; n: number; used: number };
-const TOP = 10, BOTTOM = 14;
+const TOP = 9, BOTTOM = 14;
 
 /** From quiet to busy, on the dark floor. */
 const heat = (v: number) => {
@@ -44,7 +44,7 @@ export default function FloorMap({ mark, onCell }: { mark?: { x: number; y: numb
   const live = useRef({ people, sim });
   live.current = { people, sim };
   const lay = meta?.layout;
-  const H = lay ? lay.back + TOP + BOTTOM + 8 : 200;
+  const H = lay ? lay.back + TOP + BOTTOM : 200;
   const Y = (y: number) => H - BOTTOM - y;
 
   useEffect(() => {
@@ -102,7 +102,7 @@ export default function FloorMap({ mark, onCell }: { mark?: { x: number; y: numb
           {Object.entries(lay.xs as Record<string, number>).map(([a, x]) => <text key={a} x={x} y={Y(lay.back + 1.5)} fontSize="4.6" textAnchor="middle" fill="#8e8d89" fontFamily="var(--mono)">{a}</text>)}
           {(["case_start", "each_start", "pack", "stage"] as const).map((k) => lay.places?.[k] && (
             <g key={k}>
-              <text x={lay.places[k][0]} y={Y(lay.places[k][1]) + (k === "stage" ? 6 : k === "pack" ? 4 : -2)} fontSize="4.4" textAnchor="middle" fill="#6d6c69" fontFamily="var(--mono)">{{ case_start: "pick start", each_start: "carts", pack: "packing", stage: "staging" }[k]}</text>
+              <text x={lay.places[k][0]} y={Y(lay.places[k][1]) + (k === "stage" ? 8 : k === "pack" ? 9 : -2)} fontSize="4.4" textAnchor="middle" fill="#6d6c69" fontFamily="var(--mono)">{{ case_start: "pick start", each_start: "carts", pack: "packing", stage: "staging" }[k]}</text>
             </g>
           ))}
           {meta.doors.map((d: any) => {

@@ -54,7 +54,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 /* layout */
 .page{max-width:1600px;margin:0 auto;padding:22px var(--pad) 60px}
 .pagehead{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:16px}
-.pagehead p{margin:0;color:var(--muted);max-width:70ch}
+.pagehead p{margin:5px 0 0;color:var(--muted);max-width:70ch}
 .grid{display:grid;gap:14px}
 .g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .g6{grid-template-columns:repeat(6,minmax(0,1fr))}
@@ -269,7 +269,7 @@ label.switchrow:hover{background:hsla(0,0%,100%,.05)}
 /* warehouse */
 .kdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
 .wmap{position:relative;border-radius:0 0 12px 12px;background:#0a0b0d;overflow:hidden}
-.wmap svg{display:block;width:100%;height:auto}
+.wmap svg{display:block;width:100%;height:auto;max-height:660px}
 .wmap .person{cursor:pointer}
 .wmaptip{position:absolute;z-index:6;pointer-events:none;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:#1b1c20;font-size:12.5px;line-height:1.45;max-width:260px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .wmapfoot{display:flex;flex-wrap:wrap;gap:4px 14px;padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
@@ -343,3 +343,12 @@ label.switchrow:hover{background:hsla(0,0%,100%,.05)}
 .timein{height:36px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);width:100%}
 .savebar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:30;display:flex;gap:12px;align-items:center;padding:9px 10px 9px 18px;border:1px solid var(--line2);border-radius:999px;background:#1b1c20;box-shadow:0 14px 50px rgba(0,0,0,.65)}
 .code{overflow:auto;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font:12.5px/1.6 var(--mono);color:var(--ink2);margin:0 0 12px}
+.person-col{width:170px}
+@media(max-width:760px){
+  .pagehead>.grow{flex:1 1 100%}
+  .ph{flex-wrap:wrap}
+  .simbar{position:static;gap:8px}
+  .simbar .seg button{padding:0 8px}
+  .clock{font-size:21px;min-width:0;flex:1 1 auto}
+  table:has(th:nth-child(5)){min-width:680px}
+}

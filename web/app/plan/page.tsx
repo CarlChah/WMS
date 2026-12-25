@@ -74,7 +74,7 @@ function When() {
               <td><b>{t.route}</b><div className="muted tiny">{t.orders} orders, {num(t.lines)} lines</div></td><td className="mono nowrap">{fmtT(t.leaves)}</td><td className="mono nowrap">{fmtT(t.cutoff, "time")}</td>
               <td style={{ minWidth: 130 }}><Meter pct={t.picked} tone={t.late ? "bad" : ""} /><div className="muted tiny" style={{ marginTop: 3 }}>{t.picked}%{t.firm > 0 && `, ${t.firm}% handed out`}</div></td>
               <td className="num">{t.trips || ""}</td>
-              <td className="mono nowrap">{t.start ? `${fmtT(t.start, "time")} to ${fmtT(t.finish, "time")}` : "done"}</td>
+              <td className="mono nowrap">{t.start ? `${fmtT(t.start, "time")} to ${fmtT(t.finish, "time")}` : t.picked >= 100 ? "done" : "not planned yet"}</td>
               <td className="nowrap">{t.late > 0 ? <Chip label={`${t.late} late`} tone="bad" /> : t.short > 0 ? <Chip label={`${num(t.short)} short`} tone="warn" /> : t.slack_min != null ? <span className="mono">{span(t.slack_min)}</span> : ""}</td>
             </tr>))}
             {!data.trucks.length && <tr><td colSpan={7} className="empty">No truck has orders waiting.</td></tr>}</tbody></table>

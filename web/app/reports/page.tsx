@@ -7,7 +7,8 @@ import { useLive } from "@/lib/live";
 const pct = (a: number, b: number) => (b ? (100 * a) / b : null);
 
 export default function Reports() {
-  const { toast } = useLive();
+  const { toast, sim, meta } = useLive();
+  const sample = meta?.source === "sample";
   const { data, error } = useLiveApi<any>("/api/reports", 20000);
   if (!data) return <div className="page"><Loading error={error} what="the results" /></div>;
   const all = [...data.days, data.today];
@@ -25,7 +26,7 @@ export default function Reports() {
         <Tile label="Walking saved" value={num(w.saved_pct ?? 0)} unit="%" sub={`${num(w.saved_h, 1)} hours, ${money(w.saved_usd)} against one order at a time`} term="Batch picking" />
       </div>
       {data.days.length > 0 && <div className="grid g3 stack" style={{ marginBottom: 14 }}>
-        <Panel title="Orders shipped a day"><LineChart data={all.map((d: any) => ({ label: lab(d), values: [d.shipped] }))} series={["Orders"]} area /></Panel>
+        <Panel title="Orders shipped a day"><LineChart data={data.days.map((d: any) => ({ label: lab(d), values: [d.shipped] }))} series={["Orders"]} area /></Panel>
         <Panel title="On time and complete, %"><LineChart data={all.map((d: any) => ({ label: lab(d), values: [pct(d.on_time, d.shipped), pct(d.full, d.shipped)] }))} series={["On time", "Complete"]} yMin={80} yMax={100} /></Panel>
         <Panel title="Labor per order, $"><LineChart data={all.map((d: any) => ({ label: lab(d), values: [d.partial && d.shipped < 50 ? null : d.cost_order] }))} series={["Dollars"]} colors={[SERIES[1]]} fmt={(v) => v.toFixed(2)} /></Panel>
       </div>}
@@ -35,6 +36,7 @@ export default function Reports() {
           {data.late.length > 0 && <div className="pb"><div className="eyebrow" style={{ marginBottom: 8 }}>Why orders missed their truck</div><BarList rows={data.late.map((l: any) => ({ label: l.why, value: l.n }))} color="var(--s2)" /></div>}</Panel>
         <Panel title="Customers" tight><table><thead><tr><th>Customer</th><th className="num">Orders</th><th className="num">Missed</th><th className="num">Short</th></tr></thead><tbody>{[...data.customers].sort((a: any, b: any) => b.missed + b.short - a.missed - a.short).slice(0, 12).map((c: any) => <tr key={c.name}><td>{c.name}</td><td className="num">{c.orders}</td><td className="num">{c.missed || ""}</td><td className="num">{c.short || ""}</td></tr>)}</tbody></table></Panel>
       </div>
+      {sample && data.days.length > 0 && <p className="small muted mt">The two weeks before {fmtT(sim?.start, "day")} are made-up results that belong to the sample warehouse. Everything after that comes from work done here.</p>}
       {!data.days.length && <p className="small muted mt">The charts by day start after the first midnight. Use +4 h at the top to get there faster. <Term t="Perfect order">What counts as perfect?</Term></p>}
     </div>
   );
