@@ -313,6 +313,7 @@ def plans(db: Session = Depends(get_db), limit: int = Query(40, le=200)):
 def plan_now():
     """Make the plan again now, with more computing time than the automatic runs."""
     with LOCK, dbm.session_scope() as db:
+        floor.catch_up(db)
         w = World(db)
         from . import planner
 

@@ -2,24 +2,11 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { Loading, Tile } from "@/components/ui";
-import { api, apiBase, authHeaders, download as downloadFile, fmtT, num, useApi } from "@/lib/api";
+import { api, download as downloadFile, fmtT, num, sendFile, useApi } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
 type Problem = { sheet: string; row: number | null; column: string | null; message: string };
 type Report = { ok: boolean; errors: Problem[]; notes: string[]; error_count: number; summary: any; loaded?: boolean };
-
-/** Send the chosen file as the request body. The server reads the workbook; nothing is parsed in the browser. */
-async function sendFile(path: string, file: File): Promise<Report> {
-  const res = await fetch(`${apiBase()}${path}?filename=${encodeURIComponent(file.name)}`, {
-    method: "POST", body: file, headers: { "Content-Type": "application/octet-stream", ...authHeaders() }, cache: "no-store",
-  });
-  if (!res.ok) {
-    let msg = `The server answered ${res.status}.`;
-    try { const j = await res.json(); if (typeof j?.detail === "string") msg = j.detail; } catch {}
-    throw new Error(msg);
-  }
-  return res.json();
-}
 
 function Problems({ rows, total }: { rows: Problem[]; total: number }) {
   return (
@@ -67,7 +54,7 @@ export default function Data() {
     setReport(null);
     setBusy("check");
     try {
-      setReport(await sendFile("/api/data/check", f));
+      setReport(await sendFile(`/api/data/check?filename=${encodeURIComponent(f.name)}`, f));
     } catch (e: any) {
       toast(e.message === "Failed to fetch" ? "Cannot reach the server." : e.message, true);
       setFile(null);
@@ -80,7 +67,7 @@ export default function Data() {
     if (!window.confirm(`Load ${report.summary.company} in place of ${data.company}? The current run is cleared. The sample warehouse stays one click away.`)) return;
     setBusy("load");
     try {
-      const r = await sendFile("/api/data/upload", file);
+      const r = await sendFile(`/api/data/upload?filename=${encodeURIComponent(file.name)}`, file);
       setReport(r);
       if (r.loaded) {
         toast(`${r.summary.company} is loaded. Press Run to start its first morning.`);
@@ -153,7 +140,7 @@ export default function Data() {
       {data.source === "upload" && <div className="panel" style={{ marginBottom: 14 }}>
         <div className="ph"><h3>{data.live ? "You are live" : "Ready to run it for real?"}</h3>{data.live && <span className="chip good">since {fmtT(data.loaded.start)}</span>}</div>
         <div className="pb">
-          {data.live ? <p className="ink2">The clock is the real one ({data.live.tz.replace("_", " ")}). Work goes to people who have the floor screen open, and the office can confirm the rest on the Tasks screen. A truck has arrived or left when somebody says so. Loading another workbook is switched off so nothing is erased by mistake.</p>
+          {data.live ? <p className="ink2">The clock is the real one ({data.live.tz.replace("_", " ")}). Work goes to people who have the floor screen open, and the office can confirm the rest on the Tasks screen. A truck has arrived or left when somebody says so. Loading another workbook is switched off so nothing is erased by mistake; more orders come in on the Orders screen, from a file or by hand.</p>
             : <>
               <p className="ink2">Until now the clock is simulated and people do their tasks by themselves, which is right for trying things out. In live mode:</p>
               <ul className="ink2" style={{ paddingLeft: 20, marginTop: 0 }}>

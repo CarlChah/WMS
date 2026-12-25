@@ -115,6 +115,21 @@ async def upload(request: Request, filename: str = Query("", max_length=200), db
     return await run_in_threadpool(_load, ds, filename, report, db)
 
 
+@router.post("/orders")
+async def import_orders(request: Request, save: bool = Query(False)):
+    """More orders for the warehouse that is running, from a CSV or Excel file with the columns of the Orders sheet. Without ``save``: what they would do."""
+    from starlette.concurrency import run_in_threadpool
+
+    from . import orders
+
+    def work(data: bytes) -> dict:
+        rows, rep = workbook.read_orders(data)
+        whole = [r for r in rows if all(k in r for k in ("number", "customer", "sku", "qty"))]  # rows with a bad cell are reported already
+        return orders.bring_in(whole, rep, save) if whole else rep.out()
+
+    return await run_in_threadpool(work, await _body(request))
+
+
 @router.post("/activate")
 def activate(body: dict = Body(...), db: Session = Depends(get_db)):
     """Switch between the sample and the saved upload. Either one starts from its first morning."""

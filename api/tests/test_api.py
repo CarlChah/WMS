@@ -72,6 +72,23 @@ def test_a_new_order_is_planned_with_the_others(client):
     assert done["status"] == "shipped" and done["eta"] <= done["due"]
 
 
+def test_orders_from_a_file(client):
+    step(client, 20)
+    a, b = [s["code"] for s in pick_products(client, 2)]
+    text = f"Order No;Customer;Item;Qty;Ship by\nX-1;WEB;{a};2;\nX-1;WEB;{b};1;\nX-2;S001;{a};6;2027-01-12\n"
+    n = ok(client.get("/api/orders"))["total"]
+    look = ok(client.post("/api/data/orders", content=text))
+    assert look["ok"] and look["summary"]["orders"] == 2 and look["summary"]["lines"] == 3 and all(r["eta"] for r in look["summary"]["rows"])
+    assert ok(client.get("/api/orders"))["total"] == n  # looking changes nothing
+    assert ok(client.post("/api/data/orders?save=true", content=text))["saved"]
+    assert ok(client.get("/api/orders"))["total"] == n + 2
+    again = ok(client.post("/api/data/orders?save=true", content=text))
+    assert again["ok"] and again["summary"]["orders"] == 0 and "already here" in again["notes"][0]
+    wrong = ok(client.post("/api/data/orders?save=true", content=f"Order,Customer,SKU,Qty\nY-1,Nobody,{a},2\nY-2,WEB,NOPE,x\n"))
+    assert not wrong["ok"] and {e["row"] for e in wrong["errors"]} == {2, 3}
+    assert not ok(client.post("/api/data/orders", content=b"\x89PNG\x00\x01"))["ok"]
+
+
 def test_order_actions(client):
     step(client, 5)
     os = [o for o in ok(client.get("/api/orders?limit=300"))["orders"] if o["status"] == "open"]

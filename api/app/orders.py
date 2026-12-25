@@ -158,6 +158,7 @@ def preview_order(body: dict = Body(...)):
 @router.post("/api/orders")
 def create_order(body: dict = Body(...)):
     with LOCK, dbm.session_scope() as db:
+        floor.catch_up(db)
         w = World(db)
         last = db.scalars(select(M.Plan).order_by(M.Plan.id.desc())).first()
         o = place(w, body)
@@ -168,6 +169,92 @@ def create_order(body: dict = Body(...)):
         out = effect(w, o, p, last.kpis if last else {})
         floor.settle_now(db, w)
         return {"id": o.id, **out}
+
+
+MOST = 500  # orders in one file
+
+
+def bring_in(rows: list[dict], rep, save: bool) -> dict:
+    """Orders from a file, all planned together. Without ``save`` it reports what would happen and puts everything back."""
+    groups: dict[str, list[dict]] = {}
+    for r in rows:
+        groups.setdefault(str(r["number"]), []).append(r)
+    if len(groups) > MOST:
+        rep.err("Orders", None, None, f"One file can bring in {MOST} orders at a time. This one has {len(groups):,}.")
+        return rep.out()
+    with LOCK:
+        db = dbm.SessionLocal()
+        try:
+            floor.catch_up(db)
+            w = World(db)
+            names = {k.lower(): c for c in w.customers.values() for k in (c.name, c.code)}
+            codes = {s.code.lower(): s for s in w.skus.values()}
+            nums = list(groups)
+            known = {v for n in range(0, len(nums), 400) for a in db.execute(select(M.Order.number, M.Order.ref).where(or_(M.Order.number.in_(nums[n:n + 400]), M.Order.ref.in_(nums[n:n + 400])))) for v in a}
+            new, skipped = [], []
+            for num, rs in groups.items():
+                if num in known:
+                    skipped.append(num)
+                    continue
+                first = rs[0]
+                c = names.get(str(first["customer"]).strip().lower())
+                if c is None:
+                    rep.err("Orders", first["_row"], "Customer", f"There is no customer {first['customer']}. Use a name or code from the list of customers.")
+                lines: dict[int, int] = {}
+                for r in rs:
+                    k = codes.get(str(r["sku"]).strip().lower())
+                    if k is None or not k.active:
+                        rep.err("Orders", r["_row"], "Product code", f"There is no product {r['sku']}.")
+                    else:
+                        lines[k.id] = lines.get(k.id, 0) + r["qty"]
+                    if str(r["customer"]).strip().lower() != str(first["customer"]).strip().lower():
+                        rep.err("Orders", r["_row"], "Customer", f"Order {num} has another customer on row {first['_row']}.")
+                due = next((r["ship_by"] for r in rs if r.get("ship_by")), None)
+                if due and due.hour == due.minute == 0:  # only a day was given
+                    due = due.replace(hour=17)
+                if due and due <= w.now + timedelta(minutes=5):
+                    rep.err("Orders", first["_row"], "Ship by", f"{due:%Y-%m-%d %H:%M} has passed.")
+                new.append((num, c, lines, due, first))
+            if rep.n:
+                return rep.out()
+            if skipped:
+                rep.notes.append(f"{len(skipped)} order{'s are' if len(skipped) > 1 else ' is'} already here and left alone: {', '.join(skipped[:5])}{' and others' if len(skipped) > 5 else ''}.")
+            if not new:
+                rep.notes.append("There is nothing new in this file.")
+                rep.summary = {"orders": 0, "lines": 0}
+                return rep.out()
+            before = planner.replan(w, "before", auto=True, baseline=False).kpis
+            made = []
+            for num, c, lines, due, first in new:
+                try:
+                    o = ops.add_order(db, c, [(w.skus[k], q) for k, q in lines.items()], created=w.now, number=num, due=due, priority=first.get("priority"), ship_to=str(first.get("ship_to") or "")[:120], source="file", status="open", ref=num[:60])
+                except ValueError as e:
+                    rep.err("Orders", first["_row"], None, str(e))
+                    continue
+                made.append(o)
+            if rep.n:
+                return rep.out()
+            for d in db.scalars(select(M.Departure).where(M.Departure.status == "open")):
+                w.departures.setdefault(d.id, d)
+            for o in made:
+                ops.open_order(w, o)
+            p = planner.replan(w, f"{len(made)} orders came in from a file", auto=False, baseline=save)
+            ids = {o.id for o in made}
+            late = [o for o in made if o.eta and o.eta > o.due]
+            short = [o for o in made if any(l.short for l in w.lines[o.id])]
+            trips = [t for t in w.tasks.values() if t.kind in ("case", "each") and ids & set(t.data.get("orders", ()))]
+            rep.summary = {"orders": len(made), "lines": sum(len(w.lines[o.id]) for o in made), "units": sum(l.qty for o in made for l in w.lines[o.id]), "trips": len(trips), "shared": sum(1 for t in trips if set(t.data["orders"]) - ids),
+                           "late": len(late), "short": len(short), "late_before": before["late"], "late_after": p.kpis["late"], "seconds": p.seconds,
+                           "rows": [{"number": o.number, "customer": w.customers[o.customer_id].name, "due": iso(o.due), "eta": iso(o.eta), "late": o in late, "short": sum(l.short for l in w.lines[o.id]), **({"id": o.id} if save else {})} for o in made]}
+            if save:
+                w.log("order", f"{len(made)} orders came in from a file.", "", None, who())
+                ops.watch(w)
+                floor.settle_now(db, w)
+                db.commit()
+            return {**rep.out(), "saved": save}
+        finally:
+            db.rollback()
+            db.close()
 
 
 # ----------------------------------------------------------------------------- changing one
@@ -225,6 +312,7 @@ def move_truck(w: World, o: M.Order, dep_id: int | None = None) -> None:
 def act(oid: int, action: str, body: dict = Body(default={})):
     """rush | priority | hold | resume | cancel | ship_short | truck"""
     with LOCK, dbm.session_scope() as db:
+        floor.catch_up(db)
         w = World(db)
         o = w.orders.get(oid)
         if o is None:

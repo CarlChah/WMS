@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import NewOrder from "@/components/NewOrder";
+import OrderFile from "@/components/OrderFile";
 import { useDetail } from "@/components/detailctx";
 import { Chip, Head, Loading, Risk, useLiveApi } from "@/components/ui";
 import { CHANNEL, PRIORITY, download, fmtT, num } from "@/lib/api";
@@ -15,6 +16,7 @@ export default function Orders() {
   const [f, setF] = useState({ status: "active", q: "", channel: "", route: "", risk: "", sort: "due" });
   const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [filing, setFiling] = useState(false);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get("q")) setF((x) => ({ ...x, q: p.get("q")!, status: "all" }));
@@ -27,7 +29,7 @@ export default function Orders() {
   const n = (s: string) => (s === "all" ? Object.values(c as Record<string, number>).reduce((a, b) => a + b, 0) : s === "active" ? ["open", "working", "packed", "loaded", "hold"].reduce((a, k) => a + (c[k] || 0), 0) : c[s] || 0);
   return (
     <div className="page">
-      <Head title="Orders" actions={<><button className="btn" onClick={() => download("/api/data/export/orders.csv", "orders.csv").catch((e) => toast(e.message, true))}>Download as CSV</button><button className="btn primary" onClick={() => setAdding(true)}>New order</button></>}>
+      <Head title="Orders" actions={<><button className="btn" onClick={() => download("/api/data/export/orders.csv", "orders.csv").catch((e) => toast(e.message, true))}>Download as CSV</button><button className="btn" onClick={() => setFiling(true)}>From a file</button><button className="btn primary" onClick={() => setAdding(true)}>New order</button></>}>
         Every order with the truck it goes on and when it will be ready. Adding, rushing or cancelling one plans the floor again at once.</Head>
       <div className="tabs" role="tablist">{STAGES.map(([k, l]) => <button key={k} role="tab" aria-selected={f.status === k} className={"pill" + (f.status === k ? " on" : "")} onClick={() => set("status", k)}>{l}<span className="filters count" style={{ margin: 0 }}>{num(n(k))}</span></button>)}</div>
       <div className="filters">
@@ -59,6 +61,7 @@ export default function Orders() {
         {data && data.total > PAGE && <div className="row pb"><button className="btn sm" disabled={!page} onClick={() => setPage(page - 1)}>Earlier</button><span className="small muted">{num(page * PAGE + 1)} to {num(Math.min(data.total, (page + 1) * PAGE))} of {num(data.total)}</span><button className="btn sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>Later</button></div>}
       </div>
       {adding && <NewOrder onClose={() => setAdding(false)} />}
+      {filing && <OrderFile onClose={() => setFiling(false)} />}
     </div>
   );
 }

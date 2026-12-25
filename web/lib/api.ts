@@ -183,3 +183,14 @@ export const SKILL_LABEL: Record<string, string> = { dock: "Dock", lift: "Lift t
 export const SKILL_COLOR: Record<string, string> = { dock: "#8f7bea", lift: "#00a888", case: "#4b92f1", each: "#e24d8b", pack: "#e76624", count: "#7fb34a" };
 export const PRIORITY = ["", "Standard", "Preferred", "Key account"];
 export const CHANNEL: Record<string, string> = { store: "Stores", wholesale: "Wholesale", online: "Online" };
+
+/** Send a chosen file as the request body. The server reads it; nothing is parsed in the browser. */
+export async function sendFile(path: string, file: File): Promise<any> {
+  const res = await fetch(`${apiBase()}${path}`, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream", ...authHeaders() }, cache: "no-store" });
+  if (!res.ok) {
+    let msg = `The server answered ${res.status}.`;
+    try { const j = await res.json(); if (typeof j?.detail === "string") msg = j.detail; } catch {}
+    throw new Error(msg);
+  }
+  return res.json();
+}

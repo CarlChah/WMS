@@ -6,6 +6,7 @@ what was filled in. Problems are told with sheet, row and column, in words the p
 """
 from __future__ import annotations
 
+import csv
 import io
 import math
 import re
@@ -239,6 +240,44 @@ def _rows(ws, name: str, rep: Report) -> list[dict]:
                 rep.err(name, n, c.name, str(e))
         out.append(d)
     return out
+
+
+class _Csv:
+    """A text file with the two things ``_rows`` needs of a sheet."""
+
+    def __init__(self, data: bytes):
+        text = None
+        for enc in ("utf-8-sig", "cp1252"):
+            try:
+                text = data.decode(enc)
+                break
+            except UnicodeDecodeError:
+                pass
+        if text is None or "\x00" in text:
+            raise ValueError
+        head = text.split("\n", 1)[0]
+        self.rows = csv.reader(io.StringIO(text), delimiter=max(",;\t|", key=head.count))
+
+    def iter_rows(self, values_only: bool = True):
+        return iter(self.rows)
+
+
+def read_orders(data: bytes) -> tuple[list[dict], Report]:
+    """The rows of an order file: CSV, or an Excel sheet called Orders (else the first sheet)."""
+    rep = Report()
+    try:
+        if data[:2] == b"PK":
+            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+            ws = next((wb[s] for s in wb.sheetnames if _norm(s) == "orders"), wb[wb.sheetnames[0]])
+        else:
+            ws = _Csv(data)
+        rows = _rows(ws, "Orders", rep)
+    except Exception:
+        rep.err("file", None, None, "This file cannot be read. Save it as .csv or .xlsx and try again.")
+        return [], rep
+    if not rows and not rep.n:
+        rep.err("Orders", None, None, "There are no orders in this file.")
+    return rows, rep
 
 
 def read_workbook(data: bytes, filename: str = "") -> tuple[dict | None, dict]:
