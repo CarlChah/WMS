@@ -458,3 +458,30 @@ def test_a_recall_finds_and_stops_a_lot(client):
     after = ok(client.get(q))
     assert after["for_sale"] == 0 and after["on_hand"] == t["on_hand"]  # nobody took any more of it
     assert after["inside"] + after["gone"] == lot["picked"]
+
+
+def test_a_day_adds_up(client):
+    """Every unit is accounted for: nothing is picked twice, and what came in less what went out is what is left."""
+    from collections import Counter
+
+    from app import db as dbm
+    from app import models as M
+    from sqlalchemy import func, select
+
+    def stock(db):
+        return Counter(dict(db.execute(select(M.Stock.sku_id, func.sum(M.Stock.qty)).group_by(M.Stock.sku_id)).all()))
+
+    with dbm.SessionLocal() as db:
+        before, first = stock(db), db.scalar(select(func.max(M.Txn.id))) or 0
+    for _ in range(3):
+        step(client, 240)
+        with dbm.SessionLocal() as db:
+            assert not db.execute(select(M.Order.number, M.OrderLine.qty, M.OrderLine.picked).join(M.Order, M.Order.id == M.OrderLine.order_id).where(M.OrderLine.picked > M.OrderLine.qty)).all()
+            for t in db.scalars(select(M.Task).where(M.Task.kind.in_(("case", "each")))):
+                ids = [s["line_id"] for s in t.data["stops"]]
+                assert len(ids) == len(set(ids)), t.number
+    with dbm.SessionLocal() as db:
+        moved = Counter(dict(db.execute(select(M.Txn.sku_id, func.sum(M.Txn.qty)).where(M.Txn.id > first, M.Txn.kind.in_(("receive", "pick", "adjust", "count"))).group_by(M.Txn.sku_id)).all()))
+        after = stock(db)
+        off = {k: (before[k] + moved[k], after[k]) for k in before | moved | after if before[k] + moved[k] != after[k]}
+        assert not off

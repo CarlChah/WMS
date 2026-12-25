@@ -78,7 +78,7 @@ export default function Team() {
       <div className="pagehead"><div className="grow"><h1>Team and access</h1>
         <p>Who can sign in to {me?.company.name}. Managers and owners see every screen. An associate sees only their own work, on a screen made for a phone or a scanner.</p></div></div>
       {guest && <div className="note warn" style={{ marginBottom: 14 }}>This is a guest demo. Create an account at the top right to invite people and keep your work.</div>}
-      <div className="grid g2">
+      <div className="grid g2 stack">
         <div className="panel">
           <div className="ph"><h3>People</h3></div>
           <div className="pb tight scroll">

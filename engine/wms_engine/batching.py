@@ -102,12 +102,28 @@ def _close(lay: Layout, jobs: list[Job], cart: Cart, policy: str, zone: int, sta
     return Trip(jobs, [stops[i] for i in seq], ft, work + ft / cart.fps, min(j.due for j in jobs), zone)
 
 
+def _ends(pts) -> list[Pt]:
+    """Only the first and the last stop in every aisle: the length of a walk depends on nothing else."""
+    lo: dict[int, Pt] = {}
+    hi: dict[int, Pt] = {}
+    for p in pts:
+        a = p.aisle
+        if a not in lo or p.y < lo[a].y:
+            lo[a] = p
+        if a not in hi or p.y > hi[a].y:
+            hi[a] = p
+    return [*lo.values(), *(p for a, p in hi.items() if p is not lo[a])]
+
+
 def _group(lay: Layout, jobs: list[Job], cart: Cart, now: float, start: Pt, end: Pt, spread_s: float) -> list[list[Job]]:
     left = sorted(jobs, key=lambda j: (j.due, -j.priority, j.order))
     groups: list[list[Job]] = []
 
+    slim = {id(j): _ends(s.pt for s in j.stops) for j in jobs}
+    alone = {k: feet(lay, v, start, end) for k, v in slim.items()}
+
     def cost(js: list[Job]) -> float:
-        return feet(lay, (s.pt for j in js for s in j.stops), start, end)
+        return feet(lay, [p for j in js for p in slim[id(j)]], start, end)
 
     while left:
         seed = left.pop(0)
@@ -115,6 +131,7 @@ def _group(lay: Layout, jobs: list[Job], cart: Cart, now: float, start: Pt, end:
         walk = cost(group)
         work = sum(s.seconds for s in seed.stops) + cart.start_s
         while totes < cart.totes and left:
+            here = _ends(p for j in group for p in slim[id(j)])
             best, gain = -1, 1e-6
             tightest = min(j.due for j in group)
             for i, j in enumerate(left):
@@ -123,11 +140,11 @@ def _group(lay: Layout, jobs: list[Job], cart: Cart, now: float, start: Pt, end:
                 if totes + j.totes > cart.totes or cube + j.cube > cart.cube or lb + j.lb > cart.lb:
                     continue
                 more = sum(s.seconds for s in j.stops)
-                w = cost([*group, j])
+                w = feet(lay, here + slim[id(j)], start, end)
                 # the trip as a whole must still be done before its most urgent order is due (if it can be at all)
                 if now + work + more + w / cart.fps > tightest and now + work + walk / cart.fps <= tightest:
                     continue
-                saved = cost([j]) + cart.start_s * cart.fps - (w - walk)
+                saved = alone[id(j)] + cart.start_s * cart.fps - (w - walk)
                 if saved > gain:
                     best, gain = i, saved
             if best < 0:
@@ -141,6 +158,7 @@ def _group(lay: Layout, jobs: list[Job], cart: Cart, now: float, start: Pt, end:
 
     # move single orders to a trip where they cost less walking
     costs = [cost(g) for g in groups]
+    ends = [_ends(p for j in g for p in slim[id(j)]) for g in groups]
     for _ in range(2):
         moved = False
         for a in range(len(groups)):
@@ -156,7 +174,7 @@ def _group(lay: Layout, jobs: list[Job], cart: Cart, now: float, start: Pt, end:
                         continue
                     if sum(k.cube for k in g) + j.cube > cart.cube or sum(k.lb for k in g) + j.lb > cart.lb:
                         continue
-                    d = off - (cost([*g, j]) - costs[b])
+                    d = off - (feet(lay, ends[b] + slim[id(j)], start, end) - costs[b])
                     if d > bg:
                         bb, bg = b, d
                 if bb >= 0:
@@ -164,6 +182,8 @@ def _group(lay: Layout, jobs: list[Job], cart: Cart, now: float, start: Pt, end:
                     groups[bb] = [*groups[bb], j]
                     costs[a] = cost(rest) if rest else 0.0
                     costs[bb] = cost(groups[bb])
+                    for i in (a, bb):
+                        ends[i] = _ends(p for k in groups[i] for p in slim[id(k)])
                     moved = True
                     if not rest:
                         break
@@ -208,6 +228,11 @@ def build(lay: Layout, jobs: list[Job], cart: Cart, now: float = 0.0, method: st
                 trips.append(t)
         return trips
     return [_close(lay, g, cart, policy, 0, start, end) for g in _group(lay, jobs, cart, now, start, end, spread_s)]
+
+
+def reroute(lay: Layout, trips: list[Trip], cart: Cart, policy: str, start: Pt, end: Pt) -> list[Trip]:
+    """The same trips walked by another policy."""
+    return [_close(lay, t.jobs, cart, policy, t.zone, start, end) for t in trips]
 
 
 def insert_cost(lay: Layout, remaining: list[Pt], job: Job, at: Pt, end: Pt, fps: float) -> tuple[list[int], float]:

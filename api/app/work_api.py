@@ -188,11 +188,12 @@ def picking(db: Session = Depends(dbm.get_db)):
         for kind in ("case", "each"):
             c = planner.cart(w, kind)
             start, end = w.places["case_start" if kind == "case" else "each_start"], w.places["wrap" if kind == "case" else "pack"]
-            res = []
+            res, trips, was = [], [], None
             for m, pol, label, note in (("single", "sshape", "One order a trip, S-shape", "What a paper pick list does"), ("single", "best", "One order a trip, shortest path", "Better path, same number of trips"),
                                         ("batch", "sshape", "Batches, S-shape", "Orders share trips, simple path"), ("batch", "best", "Batches, shortest path", "Orders share trips, best path"),
                                         ("zone", "best", f"{w.cfg.zones} zones", "Each picker keeps to a few aisles and hands totes on")):
-                trips = B.build(w.lay, js[kind], c, 0.0, m, pol, w.cfg.zones, start, end, w.cfg.spread_min * 60)
+                trips = B.reroute(w.lay, trips, c, pol, start, end) if m == was else B.build(w.lay, js[kind], c, 0.0, m, pol, w.cfg.zones, start, end, w.cfg.spread_min * 60)
+                was = m
                 sec = sum(t.seconds for t in trips)
                 res.append({"method": m, "route": pol, "label": label, "note": note, "trips": len(trips), "feet": round(sum(t.feet for t in trips)), "hours": round(sec / 3600, 1), "cost": round(sec / 3600 / (w.cfg.utilization / 100) * w.cfg.wage)})
             rows["kinds"][kind] = {"orders": len(js[kind]), "lines": sum(len(j.stops) for j in js[kind]), "rows": res}

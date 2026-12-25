@@ -352,3 +352,10 @@ label.switchrow:hover{background:hsla(0,0%,100%,.05)}
   .clock{font-size:21px;min-width:0;flex:1 1 auto}
   table:has(th:nth-child(5)){min-width:680px}
 }
+
+/* tables on a phone: they scroll sideways, so words keep a readable width and codes stay on one line */
+@media(max-width:760px){
+  .panel td{min-width:150px}
+  .panel td.num,.panel td.mono,.panel td.nowrap,.panel td.right,.panel td.empty,.panel td:has(>input[type=checkbox]),.panel td:empty{min-width:0}
+  .panel td.mono{white-space:nowrap}
+}

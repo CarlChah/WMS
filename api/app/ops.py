@@ -56,17 +56,16 @@ class Ops:
         return ds[0] if ds else None
 
     def open_order(self, w: World, o: M.Order) -> None:
-        w.db.flush()
         o.status = "open"
         dep = w.departures.get(o.departure_id)
         if dep is None or dep.leaves <= w.now:
             nxt = next_departure(w, w.customers[o.customer_id].route, w.now + timedelta(minutes=45))
             if nxt:
                 o.departure_id, o.due, o.promised = nxt.id, nxt.leaves, nxt.leaves
+        w.db.flush()  # or the next look for arriving orders finds this one again
         w.orders[o.id] = o
-        for ln in w.db.scalars(select(M.OrderLine).where(M.OrderLine.order_id == o.id).order_by(M.OrderLine.id)):
-            w.lines[o.id].append(ln)
-            w.line[ln.id] = ln
+        w.lines[o.id] = list(w.db.scalars(select(M.OrderLine).where(M.OrderLine.order_id == o.id).order_by(M.OrderLine.id)))
+        w.line.update({ln.id: ln for ln in w.lines[o.id]})
 
     # ----------------------------------------------------------------------- days
     def door_for(self, db: Session, route: str) -> int | None:
@@ -292,7 +291,7 @@ class Ops:
                 if not in_time and not busy and w.cfg.autopilot and any(ln.picked for ln in w.lines[o.id]) and not o.short:
                     ship_short(w, o)
                 elif not o.short and cust.channel != "online" and (o.priority >= 2 or left < 180):
-                    text = f"{o.number} for {cust.name} is short {short} units." + (f" More is due {coming.strftime('%a %H:%M')}." if coming else " Nothing on order.")
+                    text = f"{o.number} for {cust.name} is short {short} unit{'s' if short != 1 else ''}." + (f" More is due {coming.strftime('%a %H:%M')}." if coming else " Nothing on order.")
                     w.alert("short", text, "order", o.id, "red" if o.priority == 3 else "amber", [
                         {"key": "ship_short", "label": "Ship without them", "effect": "The order leaves on time with what we have."},
                         {"key": "wait", "label": "Wait for the delivery", "effect": f"The order moves to the next {cust.route} truck."}])
