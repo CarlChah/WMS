@@ -74,6 +74,7 @@ function OrderView({ id, onClose, back }: P) {
         <AddressFields value={to} onChange={setTo} name /><div className="row mt"><button className="btn sm primary" disabled={busy}>Save</button><button type="button" className="btn sm" onClick={() => setTo(null)}>Cancel</button></div></form>}
       {o.status !== "cancelled" && <div className="row wrap mt"><span className="small muted">Print</span><a className="btn sm" href={`/print?what=slips&ids=${id}`} target="_blank" rel="noreferrer">Packing slip</a>{["packed", "loaded", "shipped"].includes(o.status) && <a className="btn sm" href={`/print?what=labels&ids=${id}`} target="_blank" rel="noreferrer">Shipping labels</a>}</div>}
       <H>Products</H>
+      {o.kits.map((k: any) => <div key={k.code} className="note" style={{ marginBottom: 8 }}><b>{num(k.qty)} × {k.name}</b>, put together at packing. Each has {k.parts.map((p: any) => `${p.qty} ${p.name}`).join(", ")}.</div>)}
       <div className="scroll"><table><thead><tr><th>Product</th><th>From</th><th className="num">Ordered</th><th className="num">Picked</th><th /></tr></thead>
         <tbody>{o.items.map((l: any) => (
           <tr key={l.id}><td><Open kind="sku" id={l.sku_id}>{l.name}</Open><div className="muted tiny mono">{l.sku}</div></td><td className="mono small">{l.loc}{l.pallet_qty > 0 && <div className="muted tiny">{num(l.pallet_qty)} as full pallets</div>}</td><td className="num">{num(l.qty)}</td><td className="num">{num(l.picked)}</td><td>{l.short > 0 && <Chip label={`${num(l.short)} short`} tone="bad" />}</td></tr>))}</tbody></table></div>

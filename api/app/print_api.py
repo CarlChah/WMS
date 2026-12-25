@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from . import address as A
 from . import db as dbm
+from . import kits
 from . import models as M
 from . import services as S
 from .core import bad, iso, task_row
@@ -85,7 +86,8 @@ def slips(db: Session = Depends(dbm.get_db), ids: str = "", departure_id: int | 
     items: dict[int, list] = {}
     for ln, k in db.execute(select(M.OrderLine, M.Sku).join(M.Sku, M.Sku.id == M.OrderLine.sku_id).where(M.OrderLine.order_id.in_(list(head))).order_by(M.OrderLine.id)):
         items.setdefault(ln.order_id, []).append({"sku": k.code, "name": k.name, "qty": ln.qty, "sent": ln.picked, "unit": "cases" if k.kind == "case" else "pieces"})
-    return {"site": S.company(db).name, "now": iso(S.sim(db).now), "items": [{**head[o.id], "items": items.get(o.id, []), "pallets": o.pallets, "boxes": len(o.cartons or [])} for o in orders]}
+    parts = {s.id: s for s in db.scalars(select(M.Sku).where(M.Sku.id.in_({p["sku_id"] for o in orders for k in o.kits or [] for p in k["parts"]})))}
+    return {"site": S.company(db).name, "now": iso(S.sim(db).now), "items": [{**head[o.id], "items": items.get(o.id, []), "pallets": o.pallets, "boxes": len(o.cartons or []), "kits": kits.shown(o, parts)} for o in orders]}
 
 
 @router.get("/labels")

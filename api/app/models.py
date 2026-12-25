@@ -214,6 +214,17 @@ class Sku(Owned, Base):
     active: Mapped[bool] = _b(True)
 
 
+class Kit(Owned, Base):
+    """Sold under one code, put together at the packing table from products in stock."""
+
+    __tablename__ = "kit"
+    id: Mapped[int] = _id()
+    code: Mapped[str] = mapped_column(String(40), index=True)
+    name: Mapped[str] = _s(120)
+    parts: Mapped[list] = mapped_column(JSON, default=list)  # [{sku_id, qty}]
+    active: Mapped[bool] = _b(True)
+
+
 class Stock(Owned, Base):
     """Some of one product, of one lot, in one place. On a pallet it is one license plate."""
 
@@ -304,6 +315,7 @@ class Order(Owned, Base):
     short: Mapped[bool] = _b()  # shipped, or will ship, with less than ordered
     pallets: Mapped[int] = _i()  # pallets staged
     cartons: Mapped[list] = mapped_column(JSON, default=list)
+    kits: Mapped[list] = mapped_column(JSON, default=list)  # [{code, name, qty, parts}]; the parts are among the lines
     source: Mapped[str] = _s(10, "sample")  # sample | manual | upload | link
     ref: Mapped[str] = _s(60)
     note: Mapped[str] = _s(300)

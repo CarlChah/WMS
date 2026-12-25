@@ -22,7 +22,7 @@ from . import address as A
 from . import intake, rules, seed
 
 MAX_BYTES = 12 * 1024 * 1024
-LIMITS = {"Products": 6000, "Orders": 60000, "Stock": 30000, "Locations": 20000, "Customers": 5000, "Trucks": 200, "People": 400, "Deliveries": 5000, "Rules": 100}
+LIMITS = {"Products": 6000, "Orders": 60000, "Stock": 30000, "Locations": 20000, "Customers": 5000, "Trucks": 200, "People": 400, "Kits": 5000, "Deliveries": 5000, "Rules": 100}
 GUESSED = {("Products", "name"), ("Products", "kind"), ("Products", "per_pallet")}  # wanted, but filled in when missing
 SKILL_WORDS = {"receiving": "dock", "loading": "dock", "dock": "dock", "receive": "dock", "lift": "lift", "lift truck": "lift", "forklift": "lift", "reach truck": "lift", "case": "case", "cases": "case", "case picking": "case", "piece": "each", "pieces": "each",
                "piece picking": "each", "each": "each", "eaches": "each", "pack": "pack", "packing": "pack", "count": "count", "counting": "count"}
@@ -71,6 +71,9 @@ SHEETS: dict[str, tuple[str, list[Col]]] = {
         C("priority", "Priority", "int", False, "1 standard, 2 preferred, 3 key account.", 1, lo=1, hi=3), C("ship_to", "Ship to", "text", False, "Name on the label.", ""),
         C("street", "Street", "text", False, "The address, when it is not the customer's usual one.", "", also=("address", "street address", "address 1", "address line 1")), C("city", "City", "text", False, "", ""), C("state", "State", "text", False, "", ""), C("zip", "ZIP code", "text", False, "", "", also=("zip", "zipcode", "postal code")),
         C("name", "Product name", "text", False, "Only read when the product is not on the Products sheet.", "")]),
+    "Kits": ("Sets sold under one code and put together at the packing table. One row for each product in a kit. Leave it out if you have none.", [
+        C("code", "Kit code", "text", True, "The code orders use.", "SET-1", also=("kit", "kit sku", "bundle", "bundle sku", "bundle code", "parent sku", "parent item", "parent")), C("name", "Kit name", "text", False, "", "Gift set", also=("name", "bundle name")),
+        C("sku", "Product code", "text", True, "A product that is picked by the piece.", "B-201", also=("sku", "component", "component sku", "item", "product")), C("qty", "Quantity in one kit", "int", True, "", 2, also=("quantity", "qty"), lo=1, hi=1000)]),
     "Stock": ("What is in the building now, by location. Leave it out if the Products sheet has the quantities.", [
         C("sku", "Product code", "text", True, "", "A-100", also=("sku", "item", "product")), C("location", "Location", "text", True, "A code from the Locations sheet.", "A01-01-2", also=("bin", "slot")), C("qty", "Quantity", "int", True, "", 60, also=("qty", "units"), lo=0, hi=1e7),
         C("lot", "Lot", "text", False, "", "L2209", also=("batch",)), C("expiry", "Expires", "date", False, "", "2027-08-01", also=("expiry", "expiration", "best before")), C("received", "Received", "date", False, "", "2027-01-04"),
@@ -311,7 +314,7 @@ def _fill_in(got: dict[str, list[dict]], rep: Report) -> None:
     note = rep.notes.append
     listed = "Products" in got
     prods = got.setdefault("Products", [])
-    known = {str(p["code"]).lower() for p in prods if "code" in p}
+    known = {str(p["code"]).lower() for p in prods if "code" in p} | {str(k["code"]).lower() for k in got.get("Kits", []) if "code" in k}
     new: dict[str, dict] = {}
     for r in got["Orders"]:
         k = str(r["sku"]).lower()
@@ -405,18 +408,36 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "", shop: boo
     prods = _codes(got["Products"], "code", "Products", "Product code", rep)
     if not prods:
         rep.err("Products", None, None, "Add at least one product.")
+    # -- kits
+    sets: dict[str, dict] = {}
+    for r in got.get("Kits", []):
+        k, p = str(r["code"]).lower(), prods.get(str(r["sku"]).lower())
+        if k in prods:
+            rep.err("Kits", r["_row"], "Kit code", f"{r['code']} is also on the Products sheet. A kit is not a product with stock of its own.")
+        elif p is None:
+            rep.err("Kits", r["_row"], "Product code", f"{r['sku']} is not on the Products sheet.")
+        elif p["kind"] == "case":
+            rep.err("Kits", r["_row"], "Product code", f"{r['sku']} is picked by the case. A kit is put together from products picked by the piece.")
+        else:
+            s = sets.setdefault(k, {"code": str(r["code"])[:40], "name": str(r.get("name") or r["code"])[:120], "parts": {}})
+            s["parts"][p["code"]] = s["parts"].get(p["code"], 0) + r["qty"]
     # -- orders
     orders: dict[str, dict] = {}
     for r in got["Orders"]:
-        if str(r["sku"]).lower() not in prods:
+        if str(r["sku"]).lower() not in prods and str(r["sku"]).lower() not in sets:
             rep.err("Orders", r["_row"], "Product code", f"{r['sku']} is not on the Products sheet.")
             continue
         k = str(r["number"]).lower()
-        o = orders.setdefault(k, {"number": r["number"], "customer": r["customer"], "created": None, "ship_by": None, "priority": None, "ship_to": "", "lines": {}, "_row": r["_row"]})
+        o = orders.setdefault(k, {"number": r["number"], "customer": r["customer"], "created": None, "ship_by": None, "priority": None, "ship_to": "", "lines": {}, "kits": {}, "_row": r["_row"]})
         if str(o["customer"]).lower() != str(r["customer"]).lower():
             rep.err("Orders", r["_row"], "Customer", f"Order {r['number']} has another customer on row {o['_row']}.")
         for f in ("created", "ship_by", "priority", "ship_to", *A.FIELDS):
             o[f] = o.get(f) or r.get(f)
+        if kit := sets.get(str(r["sku"]).lower()):
+            for c, q in kit["parts"].items():
+                o["lines"][c] = o["lines"].get(c, 0) + q * r["qty"]
+            o["kits"][kit["code"]] = o["kits"].get(kit["code"], 0) + r["qty"]
+            continue
         code = prods[str(r["sku"]).lower()]["code"]
         o["lines"][code] = o["lines"].get(code, 0) + r["qty"]
     if start is None:
@@ -625,13 +646,14 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "", shop: boo
                 t["lines"].append({"sku": s["code"], "qty": q, "pallets": n, "lot": r.get("lot", ""), "expiry": r["expiry"].isoformat() if r.get("expiry") else None})
     if rep.n:
         return None
-    os = [{"number": o["number"], "customer": o["customer"], "created": o["created"].isoformat(), "ship_by": o["ship_by"].isoformat() if o["ship_by"] else None, "priority": o["priority"], "ship_to": o["ship_to"] or "", "address": A.clean(o), "lines": [[c, q] for c, q in o["lines"].items()]} for o in orders.values()]
+    klist = {k["code"]: {"code": k["code"], "name": k["name"], "parts": [list(p) for p in k["parts"].items()]} for k in sets.values()}
+    os = [{"number": o["number"], "customer": o["customer"], "created": o["created"].isoformat(), "ship_by": o["ship_by"].isoformat() if o["ship_by"] else None, "priority": o["priority"], "ship_to": o["ship_to"] or "", "address": A.clean(o), "lines": [[c, q] for c, q in o["lines"].items()], "kits": [{**klist[c], "qty": q} for c, q in o["kits"].items()]} for o in orders.values()]
     tot = sum(s["lines_day"] for s in skus) or 1.0
     for s in skus:
         s["pop"] = round(s["lines_day"] / tot, 7)
     company = company or re.sub(r"\.xlsx?$", "", filename, flags=re.I).replace("_", " ").strip()[:120] or "My warehouse"
     rep.summary = {"company": company, "products": len(skus), "locations": len(b["locations"]) - 1, "stock": len(stock), "customers": len(clist), "people": len(workers), "orders": len(os), "lines": sum(len(o["lines"]) for o in os), "deliveries": len(inbound), "trucks": len(routes), "start": start.isoformat()}
-    return {"company": company, "start": start.isoformat(), "seed": 7, "source": "upload", **b, "skus": [{k: v for k, v in s.items() if k[0] != "_"} for s in skus], "stock": stock, "customers": clist, "routes": routes, "workers": workers,
+    return {"company": company, "start": start.isoformat(), "seed": 7, "source": "upload", **b, "kits": list(klist.values()), "skus": [{k: v for k, v in s.items() if k[0] != "_"} for s in skus], "stock": stock, "customers": clist, "routes": routes, "workers": workers,
             "orders": os, "inbound": list(inbound.values()), "settings": settings}
 
 
@@ -764,6 +786,7 @@ def write_workbook(ds: dict, orders: list[dict], intro: str) -> bytes:
     _sheet(wb, "Stock", [{**s, "expiry": date.fromisoformat(s["expiry"]) if s.get("expiry") else None, "received": datetime.fromisoformat(s["received"]).date() if s.get("received") else None} for s in ds["stock"]])
     _sheet(wb, "Locations", [{**l, "kind": word.get(l["kind"], l["kind"]), "hazmat": "yes" if l["hazmat"] else "no"} for l in ds["locations"] if l["kind"] != "dock"])
     _sheet(wb, "Customers", ds["customers"])
+    _sheet(wb, "Kits", [{"code": k["code"], "name": k["name"], "sku": c, "qty": q} for k in ds.get("kits") or [] for c, q in k["parts"]])
     _sheet(wb, "Trucks", [{**r, "times": ", ".join(r["times"])} for r in ds["routes"]])
     _sheet(wb, "People", [{**w, "skills": ", ".join(back[s] for s in w["skills"]), "shift_start": hm(w["shift_start"]), "shift_end": hm(w["shift_end"])} for w in ds["workers"]])
     _sheet(wb, "Rules", [{"key": "company", "value": ds["company"]}, {"key": "start", "value": ds["start"].replace("T", " ")[:16]}])

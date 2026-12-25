@@ -26,6 +26,8 @@ It comes with a sample company, **Bayline Supply**, on made-up data, so everythi
 | **Try a day** | Runs the rest of the day twice in a private copy, as it is and with other rules, people, volume or truck times, and compares |
 | **Release by hand** | Work goes to the floor at the best moment by itself. A whole truck or a few chosen orders can also be released at once |
 | **On paper** | Work sheets for people without a phone, packing slips, shipping labels and location labels, with barcodes any warehouse scanner reads |
+| **Customers** | Address, truck route, priority and shelf life rule of everyone you ship to, typed in or from a file |
+| **Kits** | Sets sold under one code. Their parts are reserved and picked, and the packer is told what to put together |
 | **Inspect and recall** | Returns and held stock to decide on, those that orders wait for first. Trace a lot to every customer and stop the rest with one button |
 | **Tasks** | Every job on the floor in the order it will be done. Give one to a person or move it up. Lift drivers get a second job on the way back |
 | **Receiving and shipping** | Doors for arriving trucks, putaway locations with reasons, pallets straight across the dock for orders that wait, boxes chosen for the lowest cost |

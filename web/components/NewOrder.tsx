@@ -91,7 +91,7 @@ export default function NewOrder({ onClose }: { onClose: () => void }) {
   const seq = useRef(0);
   const customers = useMemo(() => (meta?.customers || []).filter((c: any) => `${c.code} ${c.name}`.toLowerCase().includes(find.toLowerCase())), [meta, find]);
   const body = useMemo(() => {
-    const ls = lines.filter((l) => l.sku && Number(l.qty) > 0).map((l) => ({ sku_id: l.sku!.id, qty: Math.round(Number(l.qty)) }));
+    const ls = lines.filter((l) => l.sku && Number(l.qty) > 0).map((l) => ({ ...(l.sku!.kind === "kit" ? { sku: l.sku!.code } : { sku_id: l.sku!.id }), qty: Math.round(Number(l.qty)) }));
     if (!cust || !ls.length) return null;
     return { customer_id: Number(cust), lines: ls, ...(due ? { ship_by: due } : {}), ...(pr ? { priority: Number(pr) } : {}), ...(note ? { note } : {}), ...(to ? { ship_to: to.ship_to, address: to } : {}) };
   }, [cust, lines, due, pr, note, to]);
@@ -137,7 +137,7 @@ export default function NewOrder({ onClose }: { onClose: () => void }) {
             <label className="field"><span>Ship by (empty: the next truck it can make)</span><input type="datetime-local" value={due} min={sim?.now.slice(0, 16)} onChange={(e) => setDue(e.target.value)} /></label>
           </div>
         </div>
-        <div><div className="eyebrow" style={{ marginBottom: 6 }}>Products</div><Lines lines={lines} onChange={setLines} unit="Quantity" /></div>
+        <div><div className="eyebrow" style={{ marginBottom: 6 }}>Products</div><Lines lines={lines} onChange={setLines} unit="Quantity" sets /></div>
         <Paste onLines={(l) => setLines([...lines.filter((x) => x.sku), ...l])} />
         {to ? <div><div className="eyebrow" style={{ marginBottom: 6 }}>Deliver to</div><AddressFields value={to} onChange={setTo} name /><button type="button" className="btn sm mt" onClick={() => setTo(null)}>Use the customer's own address</button></div>
           : <div><button type="button" className="btn sm" onClick={() => setTo({ ship_to: "", street: "", city: "", state: "", zip: "" })}>Deliver to another address</button></div>}

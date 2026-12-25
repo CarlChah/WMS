@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from . import auth, floor, planner
+from . import auth, floor, kits, planner
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -52,7 +52,7 @@ def _screen(w: World, wid: int) -> dict:
         if t.kind == "receive":
             cur["data"]["pallets"] = [{"sku": w.skus[g["sku_id"]].code, "name": w.skus[g["sku_id"]].name, "qty": g["qty"], "lot": g.get("lot")} for g in t.data["pallets"]]
         if t.kind == "pack":
-            cur["orders_"] = [{"id": o.id, "number": o.number, "ship_to": o.ship_to, "items": [{"sku": w.skus[l.sku_id].code, "name": w.skus[l.sku_id].name, "qty": l.picked} for l in w.lines[o.id] if w.skus[l.sku_id].kind == "each" and l.picked]} for i in t.data["orders"] if (o := w.orders.get(i))]
+            cur["orders_"] = [{"id": o.id, "number": o.number, "ship_to": o.ship_to, "kits": kits.shown(o, w.skus), "items": [{"sku": w.skus[l.sku_id].code, "name": w.skus[l.sku_id].name, "qty": l.picked} for l in w.lines[o.id] if w.skus[l.sku_id].kind == "each" and l.picked]} for i in t.data["orders"] if (o := w.orders.get(i))]
             from wms_engine.cartonize import cartonize
 
             for r, i in zip(cur["orders_"], [i for i in t.data["orders"] if i in w.orders]):

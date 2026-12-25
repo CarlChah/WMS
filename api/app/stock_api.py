@@ -15,7 +15,7 @@ from wms_engine import stock as K
 
 from . import address as A
 from . import db as dbm
-from . import floor, records, seed
+from . import floor, kits, records, seed
 from . import models as M
 from . import services as S
 from .core import bad, change, iso, who
@@ -96,11 +96,14 @@ def accuracy(db: Session, now: datetime) -> dict:
 
 
 @router.get("/api/skus")
-def skus(db: Session = Depends(dbm.get_db), q: str = "", limit: int = Query(20, le=2000)):
+def skus(db: Session = Depends(dbm.get_db), q: str = "", limit: int = Query(20, le=2000), sets: bool = False):
     """A light product search for pickers of products on forms."""
     w = [x for x in q.lower().split() if x]
     have = dict(db.execute(select(M.Stock.sku_id, func.sum(M.Stock.qty)).where(M.Stock.status == "available").group_by(M.Stock.sku_id)).all())
     out = []
+    if sets:  # kits have no stock and no number of their own among the products; an order asks for them by code
+        left = kits.free(db)
+        out = [{"id": -k.id, "code": k.code, "name": k.name, "kind": "kit", "per_pallet": 0, "per_case": 0, "on_hand": kits.can_make(k, left)} for k in kits.by_code(db).values() if all(x in f"{k.code} {k.name}".lower() for x in w)][:4 if not w else limit]
     for s in db.execute(select(M.Sku.id, M.Sku.code, M.Sku.name, M.Sku.kind, M.Sku.per_pallet, M.Sku.per_case, M.Sku.lines_day).where(M.Sku.active.is_(True)).order_by(M.Sku.lines_day.desc())):
         if all(x in f"{s.code} {s.name}".lower() for x in w):
             out.append({"id": s.id, "code": s.code, "name": s.name, "kind": s.kind, "per_pallet": s.per_pallet, "per_case": s.per_case, "on_hand": have.get(s.id, 0)})

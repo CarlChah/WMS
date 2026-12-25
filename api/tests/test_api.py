@@ -571,3 +571,48 @@ def test_new_products(client):
     bad = ok(client.post("/api/data/records?what=customers&save=true", content="Customer code,Name,Truck route\nX1,Shop one,Moon\n"))
     assert not bad["ok"] and "Moon" in bad["errors"][0]["message"]
     assert ok(client.post("/api/data/records?what=customers&save=true", content="Customer code,Name,City\nX1,Shop one,Salem\n"))["summary"]["new"] == 1
+
+
+def test_kits(client):
+    a, b = pick_products(client, 2)
+    case = pick_products(client, 1, "case")[0]
+    k = ok(client.post("/api/kits", json={"code": "BOX-1", "name": "Test box", "parts": [{"sku_id": a["id"], "qty": 2}, {"sku_id": b["id"], "qty": 1}]}))
+    assert client.post("/api/kits", json={"code": "BOX-2", "name": "Wrong", "parts": [{"sku_id": case["id"], "qty": 2}]}).status_code == 400
+    assert client.post("/api/kits", json={"code": a["code"], "name": "Clash", "parts": [{"sku_id": b["id"], "qty": 2}]}).status_code == 400
+    row = next(r for r in ok(client.get("/api/kits")) if r["code"] == "BOX-1")
+    assert row["can_make"] > 0 and any(p["limit"] for p in row["parts"])
+    assert ok(client.get("/api/skus?q=box-1&sets=true"))[0]["kind"] == "kit"
+    web = next(c for c in ok(client.get("/api/meta"))["customers"] if c["code"] == "WEB")
+    o = ok(client.post("/api/orders", json={"customer_id": web["id"], "priority": 3, "lines": [{"sku": "box-1", "qty": 3}, {"sku_id": a["id"], "qty": 1}]}))
+    got = ok(client.get(f"/api/orders/{o['id']}"))
+    assert {i["sku_id"]: i["qty"] for i in got["items"]} == {a["id"]: 7, b["id"]: 3} and got["kits"][0]["qty"] == 3
+    # a later change of the kit leaves the order as it was
+    ok(client.patch(f"/api/kits/{k['id']}", json={"parts": [{"sku_id": b["id"], "qty": 5}]}))
+    assert len(ok(client.get(f"/api/print/slips?ids={o['id']}"))["items"][0]["kits"][0]["parts"]) == 2
+    ok(client.post("/api/sim/step", json={"minutes": 420}))
+    assert ok(client.get(f"/api/orders/{o['id']}"))["status"] in ("packed", "loaded", "shipped")
+    r = ok(client.post("/api/data/orders", content="Order,Customer,SKU,Qty\nK-1,WEB,BOX-1,2\n"))
+    assert r["ok"] and r["summary"]["units"] == 10
+    ok(client.request("DELETE", f"/api/kits/{k['id']}"))
+    assert not ok(client.post("/api/data/orders", content="Order,Customer,SKU,Qty\nK-1,WEB,BOX-1,2\n"))["ok"]
+
+
+def test_a_kit_list_in_an_upload():
+    from io import BytesIO
+
+    from app import workbook as X
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    for name, rows in (("Orders", [("Order number", "Customer", "Product code", "Quantity", "City"), ("1", "Ann", "SET-1", 2, "Salem"), ("1", "Ann", "P1", 1, None)]),
+                       ("Items", [("SKU", "Description", "Case pack"), ("P1", "Mug", 6), ("P2", "Tea", 12)]), ("Bundles", [("Bundle SKU", "Component SKU", "Qty"), ("SET-1", "P1", 1), ("SET-1", "P2", 2)])):
+        ws = wb.create_sheet(name)
+        for r in rows:
+            ws.append(r)
+    del wb["Sheet"]
+    f = BytesIO()
+    wb.save(f)
+    ds, rep = X.read_workbook(f.getvalue(), "kits.xlsx")
+    assert rep["ok"], rep["errors"]
+    assert dict(map(tuple, ds["orders"][0]["lines"])) == {"P1": 3, "P2": 4} and ds["orders"][0]["kits"][0]["qty"] == 2
+    assert {s["code"] for s in ds["skus"]} == {"P1", "P2"}

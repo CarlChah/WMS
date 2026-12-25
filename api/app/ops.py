@@ -12,7 +12,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from wms_engine import stock as K
 
 from . import address as A
-from . import config, seed
+from . import config, kits, seed
 from . import models as M
 from . import services as S
 from .floor import add_count, next_departure, rng, settle, ship_short
@@ -23,13 +23,13 @@ from .world import OPEN, World, forget
 class Ops:
     # ----------------------------------------------------------------------- orders
     def add_order(self, db: Session, cust: M.Customer, lines: list[tuple], created: datetime, number: str | None = None, due: datetime | None = None, priority: int | None = None, ship_to: str = "",
-                  source: str = "manual", status: str | None = None, ref: str = "", note: str = "", address: dict | None = None) -> M.Order:
+                  source: str = "manual", status: str | None = None, ref: str = "", note: str = "", address: dict | None = None, kits: list[dict] | None = None) -> M.Order:
         st = S.sim(db)
         dep = self.departure_for(db, cust, created, due)
         if dep is None:
             raise ValueError(f"No truck on route {cust.route or '(none)'} leaves after {created:%a %H:%M}.")
         o = M.Order(number=number or S.next_number(st, "order", {"store": "SO", "wholesale": "WH"}.get(cust.channel, "WEB")), customer_id=cust.id, ship_to=ship_to or cust.name, priority=priority or cust.priority,
-                    status=status or ("future" if created > st.now else "open"), created=created, departure_id=dep.id, due=dep.leaves, promised=dep.leaves, source=source, ref=ref, note=note, cartons=[], address=A.other(address, cust))
+                    status=status or ("future" if created > st.now else "open"), created=created, departure_id=dep.id, due=dep.leaves, promised=dep.leaves, source=source, ref=ref, note=note, cartons=[], address=A.other(address, cust), kits=kits or [])
         db.add(o)
         db.flush()
         for k, q in lines:
@@ -115,9 +115,13 @@ class Ops:
         elif not own and (st.settings or {}).get("sample_feed", True):
             pop = {int(k): v for k, v in co.settings.get("pop", {}).items()}
             custs = list(db.scalars(select(M.Customer).order_by(M.Customer.id)))
-            for o in seed.day_orders(st.seed, day, skus, pop, custs):
+            sets, by_id = list(kits.by_code(db).values()), {s.id: s for s in skus}
+            for n, o in enumerate(seed.day_orders(st.seed, day, skus, pop, custs)):
                 if o["lines"] and (first or o["created"] > st.now):
-                    self.add_order(db, o["customer"], o["lines"], o["created"], ship_to=o.get("ship_to", ""), source="sample", address=o.get("address"))
+                    lines, asked = {s.id: q for s, q in o["lines"]}, {}
+                    if sets and n % 23 == 5 and o["customer"].channel == "online":
+                        kits.add(lines, asked, sets[n // 23 % len(sets)], 1)
+                    self.add_order(db, o["customer"], [(by_id[k], q) for k, q in lines.items()], o["created"], ship_to=o.get("ship_to", ""), source="sample", address=o.get("address"), kits=list(asked.values()))
             days = (day, day + timedelta(days=1)) if first else (day + timedelta(days=1),)
             for i, d in enumerate(days):
                 self.buy(db, st, d, skus, extra=i)

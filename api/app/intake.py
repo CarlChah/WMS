@@ -28,6 +28,7 @@ SHEET_NAMES = {
     "Stock": ("stock on hand", "inventory", "inventory by location", "on hand"),
     "Locations": ("location", "bins", "bin list", "location list", "slots"),
     "Customers": ("customer", "customer list", "accounts", "clients"),
+    "Kits": ("kit list", "bundles", "bill of materials", "bom", "boms", "kit components"),
     "Trucks": ("routes", "departures", "truck routes"),
     "People": ("employees", "staff", "workers", "team"),
     "Deliveries": ("purchase orders", "inbound", "receipts", "pos", "open pos"),
@@ -56,7 +57,7 @@ ALSO = {
 }
 # what a table must have to be taken for one when its name says nothing
 MARKS = {"Products": ("code", "name"), "Orders": ("number", "sku", "qty"), "Stock": ("sku", "location", "qty"), "Locations": ("code", "kind", "aisle"), "Customers": ("code", "name", "city"),
-         "Trucks": ("route", "times"), "People": ("name", "shift_start"), "Deliveries": ("sku", "qty", "appt", "supplier")}
+         "Kits": ("code", "sku", "qty"), "Trucks": ("route", "times"), "People": ("name", "shift_start"), "Deliveries": ("sku", "qty", "appt", "supplier")}
 
 
 class Csv:

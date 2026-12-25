@@ -161,6 +161,27 @@ def shelf_units(p: dict) -> int:
     return max(p["per_case"], min(n, 12 * p["per_case"]) // p["per_case"] * p["per_case"])
 
 
+def _kits(skus: list[dict]) -> list[dict]:
+    """Three gift sets from steady sellers of one or two families."""
+    each = sorted((s for s in skus if s["kind"] == "each" and not s["hazmat"]), key=lambda s: -s["units_day"])
+    fam: dict[str, list[dict]] = {}
+    for s in each:
+        fam.setdefault(s["family"], []).append(s)
+    out = []
+    for code, name, take in (("SET-CARE", "Travel care set", ("Health and beauty",) * 3), ("SET-DESK", "New desk set", ("Office supplies",) * 3), ("SET-GIFT", "Kitchen and care gift box", ("Kitchen tools", "Kitchen tools", "Health and beauty"))):
+        used = {f: 0 for f in take}
+        parts = []
+        for f in take:
+            pool = fam.get(f, [])
+            i = 3 + 2 * used[f]
+            used[f] += 1
+            if i < len(pool):
+                parts.append([pool[i]["code"], 1 if len(parts) else 2])
+        if len(parts) > 1:
+            out.append({"code": code, "name": name, "parts": parts})
+    return out
+
+
 def generate(seed: int | None = None) -> dict:
     seed = config.SEED if seed is None else seed
     r = random.Random(seed)
@@ -244,7 +265,7 @@ def generate(seed: int | None = None) -> dict:
             (["each", "pack", "count"], 360, 870), (["each", "pack", "case"], 660, 1200), (["pack", "each", "count"], 420, 930), (["pack", "each", "dock"], 690, 1200)]
     workers = [{"code": f"W{i + 1:02d}", "name": f"{FIRST[i]} {LAST[i]}", "skills": s, "shift_start": a, "shift_end": z, "wage": 27.0 + (2.0 if s[0] == "lift" else 0.0),
                 "true_pace": round(min(1.25, max(0.78, r.gauss(1.0, 0.11))), 3)} for i, (s, a, z) in enumerate(crew)]
-    return {"company": config.DEMO_COMPANY, "start": start.isoformat(), "seed": seed, "source": "sample", **b, "skus": skus, "stock": stock, "customers": customers, "routes": ROUTES,
+    return {"company": config.DEMO_COMPANY, "start": start.isoformat(), "seed": seed, "source": "sample", **b, "kits": _kits(skus), "skus": skus, "stock": stock, "customers": customers, "routes": ROUTES,
             "workers": workers, "orders": [], "inbound": [], "settings": {}}
 
 

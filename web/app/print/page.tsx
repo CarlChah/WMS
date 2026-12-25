@@ -76,6 +76,7 @@ function Slip({ o, site }: { o: any; site: string }) {
         <thead><tr><th>Product <span className="mono">{o.number}</span></th><th className="r">Ordered</th>{o.packed && <th className="r">Sent</th>}<th>Unit</th></tr></thead>
         <tbody>{o.items.map((l: any, i: number) => <tr key={i}><td>{l.name}<span className="mono sub">{l.sku}</span></td><td className="r">{num(l.qty)}</td>{o.packed && <td className="r"><b>{num(l.sent)}</b></td>}<td>{l.unit}</td></tr>)}</tbody>
       </table>
+      {o.kits.map((k: any) => <p key={k.code}><b>{num(k.qty)} × {k.name}</b> <span className="mono">{k.code}</span>: each has {k.parts.map((p: any) => `${p.qty} ${p.name}`).join(", ")}.</p>)}
       {short && <p className="big">Some products were not in stock in full. The column “Sent” shows what is in this delivery.</p>}
       {o.note && <p>Note: {o.note}</p>}
     </section>

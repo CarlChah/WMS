@@ -93,6 +93,7 @@ def load(db: Session, ds: dict) -> M.Company:
     _bulk(db, M.Sku, [{**{k: v for k, v in s.items() if k in fields}, "face_id": loc.get(s.get("face"))} for s in ds["skus"]])
     db.flush()
     sku = {c: i for c, i in db.execute(select(M.Sku.code, M.Sku.id))}
+    _bulk(db, M.Kit, [{"code": k["code"], "name": k["name"], "active": k.get("active", True), "parts": [{"sku_id": sku[c], "qty": q} for c, q in k["parts"]]} for k in ds.get("kits") or []])
     co.settings = {**co.settings, "pop": {str(sku[s["code"]]): s["pop"] for s in ds["skus"] if s.get("pop")}}
     rows = []
     for n, k in enumerate(ds["stock"], 1):
@@ -115,7 +116,7 @@ def load(db: Session, ds: dict) -> M.Company:
     skus = {s.code: s for s in db.scalars(select(M.Sku))}
     for o in ds.get("orders") or []:
         ops.add_order(db, custs[o["customer"]], [(skus[s], q) for s, q in o["lines"]], created=_dt(o["created"]), number=o.get("number"), due=_dt(o.get("ship_by")), priority=o.get("priority"),
-                      ship_to=o.get("ship_to") or "", source="upload", address=o.get("address"))
+                      ship_to=o.get("ship_to") or "", source="upload", address=o.get("address"), kits=[{**k, "parts": [{"sku_id": skus[c].id, "qty": q} for c, q in k["parts"]]} for k in o.get("kits") or []])
     for t in ds.get("inbound") or []:
         appt = _dt(t["appt"])
         lines = [{**l, "sku_id": skus[l["sku"]].id} for l in t["lines"]]

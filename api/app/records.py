@@ -228,6 +228,8 @@ def add_sku(body: dict = Body(...)):
     with change("A product was added", plan=False) as w:
         if w.db.scalar(select(M.Sku.id).where(func.lower(M.Sku.code) == str(p["code"]).lower())):
             bad(f"There is a product with the code {p['code']} already.")
+        if w.db.scalar(select(M.Kit.id).where(func.lower(M.Kit.code) == str(p["code"]).lower(), M.Kit.active.is_(True))):
+            bad(f"{p['code']} is already the code of a kit.")
         k = new_sku(w, p)
         w.log("product", f"{k.name} ({k.code}) was added as a product.", "sku", k.id, who())
         remember(w.db, "skus", [_saved_sku(w, k)])

@@ -31,6 +31,7 @@ STANDARDS: dict[str, tuple[float, str, str, str]] = {
     "walk_fps": (4.0, "ft/s", "Piece picking", "Walking speed with a cart"),
     "pack_order": (42, "s", "Packing", "Build the box, pack slip, seal and label"),
     "pack_unit": (3.5, "s", "Packing", "Scan and pack one piece"),
+    "pack_kit": (25, "s", "Packing", "Put one kit together"),
     "load": (24, "s", "Shipping", "Scan and load one pallet"),
     "seal_out": (150, "s", "Shipping", "Seal the trailer and hand over the bill of lading"),
     "count_loc": (50, "s", "Counting", "Count one location"),

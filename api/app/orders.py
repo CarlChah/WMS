@@ -12,7 +12,7 @@ from wms_engine import batching as B
 from wms_engine.layout import Pt
 
 from . import address as A
-from . import floor, planner, records
+from . import floor, kits, planner, records
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -69,7 +69,7 @@ def get_order(oid: int, db: Session = Depends(dbm.get_db)):
     since = o.released_at or o.created
     ts = [t for t in db.scalars(select(M.Task).where(or_(M.Task.status.in_(("planned", "released", "active")), M.Task.end >= since)).order_by(M.Task.id)) if oid in (t.data or {}).get("orders", ()) and t.status != "cancelled"]
     return {**order_row(o, cust, now, len(lines), sum(l.qty for l in lines), sum(l.short for l in lines), dep.route if dep else ""), "promised": iso(o.promised), "released_at": iso(o.released_at), "picked_at": iso(o.picked_at),
-            "packed_at": iso(o.packed_at), "address": A.lines(A.of(o, cust)), "place": A.of(o, cust), "note": o.note, "ref": o.ref, "min_shelf_days": cust.min_shelf_days, "carrier": dep.carrier if dep else "", "boxes": o.cartons or [],
+            "packed_at": iso(o.packed_at), "address": A.lines(A.of(o, cust)), "place": A.of(o, cust), "kits": kits.shown(o, {s.id: s for s in db.scalars(select(M.Sku).where(M.Sku.id.in_({p["sku_id"] for k in o.kits or [] for p in k["parts"]})))}), "note": o.note, "ref": o.ref, "min_shelf_days": cust.min_shelf_days, "carrier": dep.carrier if dep else "", "boxes": o.cartons or [],
             "items": [{"id": l.id, "sku_id": l.sku_id, "sku": skus[l.sku_id].code, "name": skus[l.sku_id].name, "kind": skus[l.sku_id].kind, "loc": locs.get(skus[l.sku_id].face_id, ""), "qty": l.qty, "picked": l.picked, "short": l.short, "pallet_qty": l.pallet_qty,
                        "face_qty": l.face_qty} for l in lines],
             "tasks": [task_row(t, names) for t in ts],
@@ -78,13 +78,21 @@ def get_order(oid: int, db: Session = Depends(dbm.get_db)):
 
 
 # ----------------------------------------------------------------------------- a new order
-def _read(w: World, body: dict) -> tuple[M.Customer, list[tuple], datetime | None, int | None]:
+def _read(w: World, body: dict) -> tuple[M.Customer, list[tuple], datetime | None, int | None, list[dict]]:
     cust = w.customers.get(int(body.get("customer_id") or 0))
     if cust is None:
         bad("Choose a customer.")
     lines: dict[int, int] = {}
     by_code = {s.code.lower(): s for s in w.skus.values()}
+    sets, asked = kits.by_code(w.db), {}
     for l in body.get("lines") or []:
+        kit = None if l.get("sku_id") else sets.get(str(l.get("sku") or "").strip().lower())
+        if kit is not None:
+            n = int(l.get("qty") or 0)
+            if not 0 < n <= 10000:
+                bad(f"Enter how many of {kit.name}.")
+            kits.add(lines, asked, kit, n)
+            continue
         s = w.skus.get(int(l["sku_id"])) if l.get("sku_id") else by_code.get(str(l.get("sku") or "").strip().lower())
         if s is None:
             bad(f"There is no product {l.get('sku') or l.get('sku_id')}.")
@@ -100,12 +108,12 @@ def _read(w: World, body: dict) -> tuple[M.Customer, list[tuple], datetime | Non
     if due and due <= w.now + timedelta(minutes=5):
         bad("The ship-by time is in the past.")
     pr = body.get("priority")
-    return cust, [(w.skus[k], q) for k, q in lines.items()], due, max(1, min(3, int(pr))) if pr else None
+    return cust, [(w.skus[k], q) for k, q in lines.items()], due, max(1, min(3, int(pr))) if pr else None, list(asked.values())
 
 
 def place(w: World, body: dict, source: str = "manual", ref: str = "") -> M.Order:
-    cust, lines, due, pr = _read(w, body)
-    o = ops.add_order(w.db, cust, lines, created=w.now, due=due, priority=pr, ship_to=str(body.get("ship_to") or "")[:120], address=body.get("address"), source=source, status="open", ref=(ref or str(body.get("ref") or ""))[:60], note=str(body.get("note") or "")[:300])
+    cust, lines, due, pr, sets = _read(w, body)
+    o = ops.add_order(w.db, cust, lines, created=w.now, due=due, priority=pr, ship_to=str(body.get("ship_to") or "")[:120], address=body.get("address"), kits=sets, source=source, status="open", ref=(ref or str(body.get("ref") or ""))[:60], note=str(body.get("note") or "")[:300])
     for d in w.db.scalars(select(M.Departure).where(M.Departure.status == "open")):
         w.departures.setdefault(d.id, d)
     ops.open_order(w, o)
@@ -190,7 +198,7 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
             floor.catch_up(db)
             w = World(db)
             names = {k.lower(): c for c in w.customers.values() for k in (c.name, c.code)}
-            codes = {s.code.lower(): s for s in w.skus.values()}
+            codes, sets = {s.code.lower(): s for s in w.skus.values()}, kits.by_code(db)
             nums = list(groups)
             known = {v for n in range(0, len(nums), 400) for a in db.execute(select(M.Order.number, M.Order.ref).where(or_(M.Order.number.in_(nums[n:n + 400]), M.Order.ref.in_(nums[n:n + 400])))) for v in a}
             routes_, taken, added = records.routes(db), {c.code.lower() for c in w.customers.values()}, []
@@ -207,9 +215,12 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
                     w.customers[c.id] = names[c.name.lower()] = c
                     added.append(c)
                 lines: dict[int, int] = {}
+                asked: dict[str, dict] = {}
                 for r in rs:
                     k = codes.get(str(r["sku"]).strip().lower())
-                    if k is None or not k.active:
+                    if kit := sets.get(str(r["sku"]).strip().lower()):
+                        kits.add(lines, asked, kit, r["qty"])
+                    elif k is None or not k.active:
                         rep.err("Orders", r["_row"], "Product code", f"There is no product {r['sku']}.")
                     else:
                         lines[k.id] = lines.get(k.id, 0) + r["qty"]
@@ -220,7 +231,7 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
                     due = due.replace(hour=17)
                 if due and due <= w.now + timedelta(minutes=5):
                     rep.err("Orders", first["_row"], "Ship by", f"{due:%Y-%m-%d %H:%M} has passed.")
-                new.append((num, c, lines, due, first))
+                new.append((num, c, lines, due, first, list(asked.values())))
             if rep.n:
                 return rep.out()
             if skipped:
@@ -233,9 +244,9 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
                 return rep.out()
             before = planner.replan(w, "before", auto=True, baseline=False).kpis
             made = []
-            for num, c, lines, due, first in new:
+            for num, c, lines, due, first, sets_ in new:
                 try:
-                    o = ops.add_order(db, c, [(w.skus[k], q) for k, q in lines.items()], created=w.now, number=num, due=due, priority=first.get("priority"), ship_to=str(first.get("ship_to") or "")[:120], address=first, source="file", status="open", ref=num[:60])
+                    o = ops.add_order(db, c, [(w.skus[k], q) for k, q in lines.items()], created=w.now, number=num, due=due, priority=first.get("priority"), ship_to=str(first.get("ship_to") or "")[:120], address=first, kits=sets_, source="file", status="open", ref=num[:60])
                 except ValueError as e:
                     rep.err("Orders", first["_row"], None, str(e))
                     continue

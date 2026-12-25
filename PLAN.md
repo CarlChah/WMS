@@ -35,7 +35,7 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] Data model, sign-in, sample warehouse
 - [x] Live clock and planner: releases, replans, joins new orders to trips under way
 - [x] API routes
-- [x] 22 office screens, desktop and phone, and the floor screen
+- [x] 24 office screens, desktop and phone, and the floor screen
 - [x] Your own data by Excel: template, check, upload, go back to the sample
 - [x] Live mode: real clock, people confirm their own work (`services.live`, `floor.catch_up`)
 - [x] Silent floor phones: the simulation takes over after 5 minutes; for real, the office is asked and nothing is taken away
@@ -49,12 +49,16 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] Try a day: the rest of the day run twice in an in-memory copy (`trial.py`)
 - [x] TMS connection: price and book stops or whole trucks through a customer portal link, tried against a local copy of the TMS
 - [x] API tests on SQLite and PostgreSQL, Docker files, CI (all pass on GitHub), README
+- [x] Customers and products added or changed while it runs, one by one or from a file (`records.py`, `/customers`, Inventory). New ones are also kept in the saved upload
+- [x] Street addresses on customers and on single orders (`address.py`), on labels and slips, and a stop of their own in TMS booking
+- [x] Kits (`kits.py`, `/kits`): parts become order lines when the order comes in, packing gets the time and the instructions
 - [ ] Online on Render: `render.yaml` is written but has not been used yet
 
 ## Next, best first
 
-1. Kitting.
-2. Street addresses for customers, so shipping labels can go to a parcel carrier.
+1. Counts and returns started from the floor phone (today the office starts them).
+2. Carrier rates and tracking numbers on parcel labels. Needs a carrier account, so Carl decides.
+3. Kits with case-picked parts, and kits made ahead into stock.
 
 ## Working on it
 
