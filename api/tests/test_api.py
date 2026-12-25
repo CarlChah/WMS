@@ -409,3 +409,20 @@ def test_try_a_day(client):
     assert job["status"] == "done", job
     assert job["before"]["due"] and job["after"]["trips"] > job["before"]["trips"]
     assert ok(client.get("/api/live"))["sim"]["now"] == now and ok(client.get("/api/orders?status=all"))["total"] == n  # the real one is untouched
+
+
+def test_what_goes_on_paper(client):
+    step(client, 150)
+    sheets = ok(client.get("/api/print/work"))["items"]
+    assert sheets and all(t["status"] in ("released", "active") for t in sheets)
+    for t in sheets:
+        assert t["kind"] not in ("case", "each") or t["stops"]
+        assert t["kind"] != "each" or all(s["tote"] for s in t["stops"])
+    done = next(o for o in ok(client.get("/api/orders?status=packed&limit=50"))["orders"] if o["cartons"] or o["pallets"])
+    slip = ok(client.get(f"/api/print/slips?ids={done['id']}"))["items"][0]
+    assert slip["packed"] and slip["number"] == done["number"] and all(l["sent"] <= l["qty"] for l in slip["items"])
+    labels = ok(client.get(f"/api/print/labels?ids={done['id']}"))["items"]
+    assert len(labels) == done["cartons"] + done["pallets"] and len({x["code"] for x in labels}) == len(labels)
+    spots = ok(client.get("/api/print/locations?q=a01-"))["items"]
+    assert spots and all(x["code"].startswith("A01-") for x in spots)
+    assert client.get("/api/print/slips").status_code == 400 and client.get("/api/print/labels?ids=999999").status_code == 404

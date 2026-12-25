@@ -38,6 +38,8 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] 22 screens, desktop and phone, and the floor screen
 - [x] Your own data by Excel: template, check, upload, go back to the sample
 - [x] Live mode: real clock, people confirm their own work (`services.live`, `floor.catch_up`)
+- [x] Silent floor phones: the simulation takes over after 5 minutes; for real, the office is asked and nothing is taken away
+- [x] On paper (`print_api.py`, `/print`): work sheets, packing slips, 4 x 6 shipping labels, location labels. Code 128 checked with a separate reader at 203 and 300 dpi
 - [x] Orders from a CSV or Excel file during the day (`orders.bring_in`)
 - [x] Try a day: the rest of the day run twice in an in-memory copy (`trial.py`)
 - [x] TMS connection: price and book stops or whole trucks through a customer portal link, tried against a local copy of the TMS
@@ -46,10 +48,9 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 
 ## Next, best first
 
-1. A silent floor phone gives its task back after a few minutes.
+1. Returns as a list to work through: inspect, then back to stock, damaged or thrown away.
 2. Waves by hand: pick orders and release them together.
-3. Labels, pick lists and packing slips to print.
-4. Returns with inspection, kitting.
+3. Kitting. Street addresses for customers, so shipping labels can go to a parcel carrier.
 
 ## Working on it
 

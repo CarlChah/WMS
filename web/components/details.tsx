@@ -67,6 +67,7 @@ function OrderView({ id, onClose, back }: P) {
         {open_ && <select className="pillsel" aria-label="Priority" value={o.priority} disabled={busy} onChange={(e) => act("priority", { priority: Number(e.target.value) })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIORITY[p]}</option>)}</select>}
         {["open", "working", "hold"].includes(o.status) && <button className="btn sm" disabled={busy} onClick={() => window.confirm(`Cancel ${o.number}? This cannot be undone.`) && act("cancel")}>Cancel the order</button>}
       </div>}
+      {o.status !== "cancelled" && <div className="row wrap mt"><span className="small muted">Print</span><a className="btn sm" href={`/print?what=slips&ids=${id}`} target="_blank" rel="noreferrer">Packing slip</a>{["packed", "loaded", "shipped"].includes(o.status) && <a className="btn sm" href={`/print?what=labels&ids=${id}`} target="_blank" rel="noreferrer">Shipping labels</a>}</div>}
       <H>Products</H>
       <div className="scroll"><table><thead><tr><th>Product</th><th>From</th><th className="num">Ordered</th><th className="num">Picked</th><th /></tr></thead>
         <tbody>{o.items.map((l: any) => (
@@ -115,6 +116,7 @@ function TaskView({ id, onClose, back }: P) {
         {t.status === "active" && <button className="btn sm" disabled={busy} onClick={() => act("back", {}, "Back on the list.")}>Put it back on the list</button>}
         <span className="small muted">For people without a phone. All quantities count as picked in full.</span>
       </div>}
+      {["released", "active"].includes(t.status) && <div className="row mt"><a className="btn sm" href={`/print?what=work&ids=${id}`} target="_blank" rel="noreferrer">Print this sheet</a></div>}
       {live && t.kind === "putaway" && <>
         <H>Where it goes</H>
         {(d.options || []).length > 0 && <table><thead><tr><th>Best locations</th><th>Why</th></tr></thead><tbody>{d.options.map((o: any, i: number) => <tr key={i}><td className="mono">{o.loc || o.code || o}{(o.loc || o.code) === d.to && <> <Chip label="chosen" tone="acc" /></>}</td><td className="small">{[o.why].flat().filter(Boolean).join(", ")}</td></tr>)}</tbody></table>}
@@ -263,6 +265,7 @@ function DepartureView({ id, onClose, back }: P) {
         {[15, 30].map((m) => <button key={m} className="btn sm" disabled={busy} onClick={() => run(`/api/departures/${id}/hold`, { minutes: m }, `Leaves ${m} minutes later. The plan has changed.`)}>Hold {m} min</button>)}
         <button className="btn sm" disabled={busy} onClick={() => window.confirm(ready < d.orders.length ? `${d.orders.length - ready} orders are not ready and stay behind. Send the truck now?` : "Send the truck now?") && run(`/api/departures/${id}/leave`, {}, "The truck has left.")}>Send it now</button>
       </div>}
+      {d.orders.length > 0 && <div className="row wrap mt"><span className="small muted">Print</span><a className="btn sm" href={`/print?what=slips&departure_id=${id}`} target="_blank" rel="noreferrer">Packing slips</a><a className="btn sm" href={`/print?what=labels&departure_id=${id}`} target="_blank" rel="noreferrer">Shipping labels</a></div>}
       <H>Orders</H>
       <div className="scroll"><table><thead><tr><th>Order</th><th>Customer</th><th className="num">Lines</th><th>Ready</th><th /></tr></thead><tbody>{d.orders.map((o: any) => <tr key={o.id} className="click" onClick={() => open("order", o.id)}><td className="mono">{o.number}</td><td>{o.customer}</td><td className="num">{num(o.lines)}</td><td className="mono small">{fmtT(o.eta, "time")}</td><td className="nowrap"><Chip s={o.status} /> {d.status === "open" && o.risk !== "ok" && <Risk risk={o.risk} />}</td></tr>)}</tbody></table></div>
     </Frame>

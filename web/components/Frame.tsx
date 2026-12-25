@@ -31,6 +31,7 @@ export default function Frame({ children }: { children: React.ReactNode }) {
   }, [bare, me, path, router]);
   if (bare) return <>{children}</>;
   if (!me || !me.user.staff) return <div className="gatewait" aria-busy="true">{me === undefined ? "Loading" : "Opening sign-in"}</div>;
+  if (path === "/print") return <>{children}</>;
   return (
     <LiveProvider key={me.company.public_id}>
       <DetailProvider><Shell>{children}</Shell></DetailProvider>
