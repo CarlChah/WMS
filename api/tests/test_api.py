@@ -183,6 +183,37 @@ def test_connections(client):
     assert client.post("/api/tms/connect", json={"link": "http://127.0.0.1/portal?key=x"}).status_code == 400
 
 
+def test_trucks_from_the_tms(client, monkeypatch):
+    """A stand-in for the TMS that answers like the customer portal of the real one."""
+    from app import link_api
+
+    asked = []
+
+    def tms(t, path, body=None):
+        asked.append((path, body))
+        if path == "/api/portal/me":
+            return {"customer": {"name": "Bayline"}, "carrier": "GehirnTruckOp", "now": "2027-01-11T06:00:00"}
+        if path == "/api/portal/quotes":
+            return {"id": 7, "options": [{"key": "LTL-standard", "mode": "LTL", "service": "standard", "total": 205.0, "delivery_open": None, "delivery_close": None}]}
+        if path.endswith("/book"):
+            return {"shipment": {"id": 5, "number": "L1", "price": 205.0, "delivery_close": None}}
+        return {"shipments": [{k: None for k in ("phase", "phase_label", "pickup_open", "delivery_open", "delivery_close", "delivered_at", "miles", "mode")} | {"id": 5, "number": "L1", "price": 205.0}] if "active" in path else []}
+
+    monkeypatch.setattr(link_api, "_call", tms)
+    assert client.post("/api/tms/quote", json={"order_ids": [1]}).status_code >= 400  # not connected yet
+    assert ok(client.post("/api/tms/connect", json={"link": "https://tms.example.com/portal?key=abc", "zip": "02118"}))["connected"]
+    a, b = ok(client.get("/api/tms/stops"))[0]["stops"][:2]
+    ids = [o["id"] for o in a["orders"]]
+    q = ok(client.post("/api/tms/quote", json={"order_ids": ids}))
+    sent = asked[-1][1]
+    assert sent["dest_new"]["zip"] == a["zip"] and len(a["zip"]) == 5 and sent["weight"] > 40 and sent["pallets"] >= 1
+    assert client.post("/api/tms/quote", json={"order_ids": ids + [b["orders"][0]["id"]]}).status_code == 400  # two customers
+    assert ok(client.post("/api/tms/book", json={"order_ids": ids, "quote_id": q["quote_id"], "option": "LTL-standard"}))["tms_ref"] == "L1"
+    assert client.post("/api/tms/book", json={"order_ids": ids, "quote_id": 7, "option": "LTL-standard"}).status_code == 400  # not twice
+    assert a["customer_id"] not in [s["customer_id"] for s in ok(client.get("/api/tms/stops"))[0]["stops"]]
+    assert [o["id"] for o in ok(client.get("/api/tms/shipments"))[0]["orders"]] == ids
+
+
 @pytest.mark.parametrize("path", ["template", "sample"])
 def test_own_data(client, path):
     f = client.get(f"/api/data/{path}.xlsx").content

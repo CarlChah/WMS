@@ -11,6 +11,7 @@ Two directions:
 from __future__ import annotations
 
 import ipaddress
+import math
 import os
 import secrets
 import socket
@@ -278,16 +279,19 @@ def tms_disconnect():
 def tms_shipments(db: Session = Depends(dbm.get_db)):
     """The shipments we booked, with where the TMS says they are."""
     t = _tms(db)
-    mine = {o.tms_id: o for o in db.scalars(select(M.Order).where(M.Order.tms_id.is_not(None)))}
+    mine: dict[int, list] = {}
+    for o in db.scalars(select(M.Order).where(M.Order.tms_id.is_not(None)).order_by(M.Order.id)):
+        mine.setdefault(o.tms_id, []).append(o)
     if not mine:
         return []
     names = dict(db.execute(select(M.Customer.id, M.Customer.name)).all())
     got = {s["id"]: s for show in ("active", "delivered") for s in _call(t, f"/api/portal/shipments?show={show}&limit=300")["shipments"]}
-    return [{"order_id": o.id, "order": o.number, "customer": names.get(o.customer_id, ""), "tms_ref": o.tms_ref, "status": o.status, "shipment": {k: s[k] for k in ("number", "phase", "phase_label", "pickup_open", "delivery_open", "delivery_close", "delivered_at", "price", "miles", "mode")} if (s := got.get(k)) else None} for k, o in mine.items()]
+    keep = ("number", "phase", "phase_label", "pickup_open", "delivery_open", "delivery_close", "delivered_at", "price", "miles", "mode")
+    return [{"id": k, "orders": [{"id": o.id, "number": o.number} for o in os], "customer": names.get(os[0].customer_id, ""), "tms_ref": os[0].tms_ref, "shipment": {f: s[f] for f in keep} if (s := got.get(k)) else None} for k, os in sorted(mine.items(), reverse=True)]
 
 
-def _load_of(db: Session, o: M.Order) -> tuple[float, int]:
-    """Pounds and pallets of one order."""
+def _load_of(db: Session, o: M.Order) -> tuple[float, float]:
+    """Pounds and pallets of one order. The pallets keep their fraction, so small orders for one address share a pallet."""
     lb = cube = 0.0
     n = 0
     for q, k in db.execute(select(M.OrderLine.qty, M.Sku).join(M.Sku, M.Sku.id == M.OrderLine.sku_id).where(M.OrderLine.order_id == o.id)):
@@ -295,51 +299,81 @@ def _load_of(db: Session, o: M.Order) -> tuple[float, int]:
         whole = q // k.per_pallet if k.kind == "case" else 0
         n += whole
         cube += (q - whole * k.per_pallet) * k.l_in * k.w_in * k.h_in / 1728
-    pallets = max(1, o.pallets or n + -(-int(cube) // 62))
-    return round(lb + 40 * pallets), int(pallets)
+    return lb, max(n + cube / 62, 0.02)
+
+
+def _stop(db: Session, ids: list) -> tuple[M.Customer, list[M.Order]]:
+    """The orders of one booking: one customer, none booked before."""
+    os = list(db.scalars(select(M.Order).where(M.Order.id.in_([int(i) for i in ids or []])).order_by(M.Order.id)))
+    if not os:
+        bad("No such order.", 404)
+    if len({o.customer_id for o in os}) > 1:
+        bad("One booking goes to one customer.")
+    for o in os:
+        if o.tms_id:
+            bad(f"{o.number} is already booked as {o.tms_ref}.")
+        if o.status in ("shipped", "cancelled", "future"):
+            bad(f"{o.number} is {o.status} and cannot be booked.")
+    return db.get(M.Customer, os[0].customer_id), os
+
+
+@router.get("/api/tms/stops")
+def tms_stops(db: Session = Depends(dbm.get_db)):
+    """What still needs a truck, by departure and customer: all orders for one address on one truck are one booking."""
+    rows = db.execute(select(M.Order, M.Customer, M.Departure).join(M.Customer, M.Customer.id == M.Order.customer_id).join(M.Departure, M.Departure.id == M.Order.departure_id)
+                      .where(M.Order.status.in_(("open", "working", "packed", "loaded")), M.Order.tms_id.is_(None), M.Departure.kind == "truck", M.Departure.status == "open").order_by(M.Departure.leaves, M.Customer.name, M.Order.id)).all()
+    out: dict[int, dict] = {}
+    for o, c, d in rows:
+        t = out.setdefault(d.id, {"id": d.id, "route": d.route, "leaves": iso(d.leaves), "stops": {}})
+        s = t["stops"].setdefault(c.id, {"customer_id": c.id, "customer": c.name, "city": c.city, "state": c.state, "zip": c.zip, "orders": []})
+        s["orders"].append({"id": o.id, "number": o.number})
+    return [{**t, "stops": list(t["stops"].values())} for t in out.values()]
 
 
 @router.post("/api/tms/quote")
 def tms_quote(body: dict = Body(...)):
-    """Prices for sending one order: ``{order_id, zip?}``. ``zip`` is the delivery ZIP code when the customer's town is not enough."""
+    """Prices for one stop: ``{order_ids, zip?}``. A ``zip`` typed here is remembered for the customer."""
+    z = str(body.get("zip") or "").strip()
+    if z and not (len(z) == 5 and z.isdigit()):
+        bad("A ZIP code has five digits.")
     with dbm.session_scope() as db:
         t = _tms(db)
-        o = db.get(M.Order, int(body.get("order_id") or 0))
-        if o is None:
-            bad("No such order.", 404)
-        if o.tms_id:
-            bad(f"{o.number} is already booked as {o.tms_ref}.")
-        c = db.get(M.Customer, o.customer_id)
-        lb, pallets = _load_of(db, o)
+        c, os = _stop(db, body.get("order_ids"))
+        loads = [_load_of(db, o) for o in os]
+        pallets = max(1, math.ceil(sum(p for _, p in loads) - 0.05))
+        lb = round(sum(w for w, _ in loads) + 40 * pallets)
         origin = t.get("origin")
         if not origin:
             bad("Set the ZIP code of this warehouse first, on the Connections screen.")
-        z = str(body.get("zip") or "").strip()
-        dest = {"name": c.name, "zip": z} if z else {"name": c.name, "city": c.city, "state": c.state}
-        if not z and not c.city:
-            bad(f"{c.name} has no town. Enter the delivery ZIP code.")
-        due, number = o.due, o.number
+        z, cid, name = z or c.zip, c.id, c.name
+        if not z:
+            bad(f"Enter the delivery ZIP code of {name}.")
+        due = min(o.due for o in os)
+        remember = z != c.zip
+    if remember:
+        with write() as db:
+            db.get(M.Customer, cid).zip = z
     now = datetime.fromisoformat(_call(t, "/api/portal/me")["now"])
     pick = max(due - timedelta(minutes=30), now + timedelta(hours=2)).replace(second=0, microsecond=0)
-    q = _call(t, "/api/portal/quotes", {"weight": lb, "pallets": pallets, "pickup_open": iso(pick), "origin_new": {"name": origin["name"], "zip": origin["zip"]}, "dest_new": dest, "commodity": "Packaged goods"})
-    return {"order": number, "weight": lb, "pallets": pallets, "pickup": iso(pick), "moved": pick > due, "quote_id": q["id"], "options": [{k: x.get(k) for k in ("key", "mode", "service", "total", "delivery_open", "delivery_close", "transit_days", "co2_kg")} for x in q["options"]]}
+    q = _call(t, "/api/portal/quotes", {"weight": lb, "pallets": pallets, "pickup_open": iso(pick), "origin_new": {"name": origin["name"], "zip": origin["zip"]}, "dest_new": {"name": name, "zip": z}, "commodity": "Packaged goods"})
+    return {"customer": name, "weight": lb, "pallets": pallets, "pickup": iso(pick), "moved": pick > due, "quote_id": q["id"], "options": [{k: x.get(k) for k in ("key", "mode", "service", "total", "delivery_open", "delivery_close", "transit_days", "co2_kg")} for x in q["options"]]}
 
 
 @router.post("/api/tms/book")
 def tms_book(body: dict = Body(...)):
-    """``{order_id, quote_id, option}``: turn a price into a booked truck."""
+    """``{order_ids, quote_id, option}``: turn a price into a booked truck."""
     with dbm.session_scope() as db:
         t = _tms(db)
-        o = db.get(M.Order, int(body.get("order_id") or 0))
-        if o is None or o.tms_id:
-            bad("This order is already booked, or does not exist.")
-        number = o.number
-    r = _call(t, f"/api/portal/quotes/{int(body['quote_id'])}/book", {"option": body.get("option"), "reference": number})
+        _, os = _stop(db, body.get("order_ids"))
+        ids, numbers = [o.id for o in os], [o.number for o in os]
+    ref = numbers[0] + (f" and {len(numbers) - 1} more" if len(numbers) > 1 else "")
+    r = _call(t, f"/api/portal/quotes/{int(body['quote_id'])}/book", {"option": body.get("option"), "reference": ref})
     s = r["shipment"]
     with write() as db:
-        o = db.get(M.Order, int(body["order_id"]))
-        o.tms_id, o.tms_ref = s["id"], s["number"]
-        S.log(db, S.sim(db).now, "tms", f"{o.number} is booked with the TMS as {s['number']}, ${s['price']:,.0f}.", "order", o.id, who())
+        for i in ids:
+            o = db.get(M.Order, i)
+            o.tms_id, o.tms_ref = s["id"], s["number"]
+        S.log(db, S.sim(db).now, "tms", f"{ref} booked with the TMS as {s['number']}, ${s['price']:,.0f}.", "order", ids[0], who())
         return {"tms_ref": s["number"], "price": s["price"], "delivery_close": s["delivery_close"]}
 
 

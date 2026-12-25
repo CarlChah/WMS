@@ -1,32 +1,43 @@
 "use client";
 import { useState } from "react";
-import { Chip, Drawer, Head, Loading, Open, Panel, useAct, useLiveApi } from "@/components/ui";
+import { Head, Loading, Open, Panel, useAct, useLiveApi } from "@/components/ui";
 import { apiBase, fmtT, money, num } from "@/lib/api";
 
-function Quote({ order, onClose, onDone }: { order: any; onClose: () => void; onDone: () => void }) {
+const label = (o: any) => `${o.mode === "FTL" ? "Own truck" : "Shared truck"}${o.service === "expedited" ? ", faster" : ""}`;
+const names = (os: any[]) => os[0].number + (os.length > 1 ? ` and ${os.length - 1} more` : "");
+
+/** One outbound truck: price every stop, then book them one by one or all at the lowest price. */
+function Departure({ d, onDone }: { d: any; onDone: () => void }) {
   const { run, busy } = useAct();
-  const [zip, setZip] = useState("");
-  const [q, setQ] = useState<any>(null);
-  const ask = async () => setQ(await run("/api/tms/quote", { order_id: order.id, zip }));
-  const book = async (o: any) => { if (await run("/api/tms/book", { order_id: order.id, quote_id: q.quote_id, option: o.key }, (r) => `Booked as ${r.tms_ref}, ${money(r.price)}.`)) { onDone(); onClose(); } };
+  const [q, setQ] = useState<Record<number, any>>({});
+  const [zip, setZip] = useState<Record<number, string>>({});
+  const [step, setStep] = useState("");
+  const ids = (s: any) => s.orders.map((o: any) => o.id);
+  const price = async (s: any) => { const r = await run("/api/tms/quote", { order_ids: ids(s), zip: zip[s.customer_id] || "" }); if (r) setQ((x) => ({ ...x, [s.customer_id]: { ...r, n: s.orders.length, pick: r.options[0]?.key } })); return r; };
+  const book = async (s: any, quiet = false) => { const x = q[s.customer_id]; return run("/api/tms/book", { order_ids: ids(s), quote_id: x.quote_id, option: x.pick }, quiet ? undefined : (r) => `Booked as ${r.tms_ref}, ${money(r.price)}.`); };
+  const known = (s: any) => q[s.customer_id]?.n === s.orders.length && q[s.customer_id];
+  const ready = d.stops.filter(known);
+  const total = ready.reduce((a: number, s: any) => a + (q[s.customer_id].options.find((o: any) => o.key === q[s.customer_id].pick)?.total || 0), 0);
+  const all = async (what: string, list: any[], f: (s: any) => Promise<any>) => { for (const [i, s] of list.entries()) { setStep(`${what} ${i + 1} of ${list.length}`); if (!(await f(s))) break; } setStep(""); onDone(); };
+  const open = d.stops.filter((s: any) => !known(s) && (s.zip || zip[s.customer_id]));
   return (
-    <Drawer title={`A truck for ${order.number}`} onClose={onClose}>
-      <p className="ink2">{order.customer}. Ready {fmtT(order.eta || order.due)}, leaves {fmtT(order.due)}.</p>
-      <label className="field"><span>Delivery ZIP code (empty: the customer&apos;s town)</span><input type="text" inputMode="numeric" value={zip} onChange={(e) => setZip(e.target.value)} /></label>
-      <div className="mt"><button className="btn primary" disabled={busy} onClick={ask}>{busy ? "Asking the TMS" : "Get prices"}</button></div>
-      {q && <><div className="note mt">{num(q.weight)} lb on {q.pallets} pallet{q.pallets > 1 ? "s" : ""}, picked up {fmtT(q.pickup)}.{q.moved && " The carrier needs more notice than this truck allows, so the pickup is later than planned."}</div>
-        {q.options.map((o: any) => <div key={o.key} className="row between" style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}><div><b>{o.service || o.mode}</b><div className="muted small">Arrives {fmtT(o.delivery_open)} to {fmtT(o.delivery_close)}{o.co2_kg ? ` · ${num(o.co2_kg)} kg CO2` : ""}</div></div><div className="row"><b className="mono">{money(o.total)}</b><button className="btn sm primary" disabled={busy} onClick={() => book(o)}>Book</button></div></div>)}</>}
-    </Drawer>
-  );
+    <Panel title={`${d.route}, ${fmtT(d.leaves)}`} tight side={step ? <span className="muted small">{step}</span> : <span className="row">
+      {open.length > 0 && <button className="btn sm" disabled={busy} onClick={() => all("Pricing", open, price)}>Price {open.length === 1 ? "the stop" : `all ${open.length} stops`}</button>}
+      {ready.length > 0 && <button className="btn sm primary" disabled={busy} onClick={() => window.confirm(`Book ${ready.length} shipment${ready.length > 1 ? "s" : ""} for ${money(total)}?`) && all("Booking", ready, (s) => book(s, true))}>Book {ready.length} for {money(total)}</button>}</span>}>
+      <table><thead><tr><th>Stop</th><th>Orders</th><th>Service</th><th className="num">Price</th><th /></tr></thead><tbody>{d.stops.map((s: any) => { const x = known(s); const o = x && x.options.find((k: any) => k.key === x.pick); return (
+        <tr key={s.customer_id}><td>{s.customer}<div className="muted tiny">{s.city && `${s.city} ${s.state} `}{s.zip || <input type="text" inputMode="numeric" maxLength={5} placeholder="ZIP code" aria-label={`ZIP code of ${s.customer}`} style={{ width: 100 }} value={zip[s.customer_id] || ""} onChange={(e) => setZip({ ...zip, [s.customer_id]: e.target.value })} />}</div></td>
+          <td><Open kind="order" id={s.orders[0].id}>{names(s.orders)}</Open>{x && <div className="muted tiny">{num(x.weight)} lb, {x.pallets} pallet{x.pallets > 1 ? "s" : ""}</div>}</td>
+          <td>{x ? <><select className="pillsel" aria-label="Service" value={x.pick} onChange={(e) => setQ({ ...q, [s.customer_id]: { ...x, pick: e.target.value } })}>{x.options.map((k: any) => <option key={k.key} value={k.key}>{label(k)}, {money(k.total)}</option>)}</select><div className="muted tiny">there by {fmtT(o.delivery_close)}{x.moved && `, picked up ${fmtT(x.pickup)}`}</div></> : <span className="muted">not priced</span>}</td>
+          <td className="num">{o ? money(o.total) : ""}</td><td className="right">{x ? <button className="btn sm primary" disabled={busy || !!step} onClick={async () => { if (await book(s)) onDone(); }}>Book</button> : <button className="btn sm" disabled={busy || !!step || !(s.zip || zip[s.customer_id])} onClick={() => price(s)}>Price</button>}</td></tr>); })}</tbody></table>
+    </Panel>);
 }
 
 function Tms() {
   const { data: t, error, reload } = useLiveApi<any>("/api/tms", 0);
   const ships = useLiveApi<any[]>(t?.connected ? "/api/tms/shipments" : null, 20000);
-  const orders = useLiveApi<any>(t?.connected ? "/api/orders?limit=60&status=active" : null, 20000);
+  const stops = useLiveApi<any[]>(t?.connected ? "/api/tms/stops" : null, 20000);
   const { run, busy } = useAct();
   const [f, setF] = useState({ link: "", zip: "", api: "" });
-  const [quote, setQuote] = useState<any>(null);
   if (!t) return <Loading error={error} />;
   if (!t.connected) return (
     <Panel title="Your TMS">
@@ -39,15 +50,13 @@ function Tms() {
         <div><button className="btn primary" disabled={busy}>{busy ? "Connecting" : "Connect"}</button></div>
       </form>
     </Panel>);
-  const booked = new Set((ships.data || []).map((s) => s.order_id));
-  const free = (orders.data?.orders || []).filter((o: any) => o.channel !== "online" && !booked.has(o.id));
   return (
     <div className="grid">
       <Panel title={`Connected to ${t.carrier}`} side={<button className="btn sm" disabled={busy} onClick={() => window.confirm("Disconnect the TMS? Trucks already booked stay booked.") && run("/api/tms", undefined, "Disconnected.", { method: "DELETE" }).then(reload)}>Disconnect</button>}><p className="ink2" style={{ margin: 0 }}>Booking as {t.customer}{t.origin && `, picked up at ZIP ${t.origin.zip}`}.</p></Panel>
-      <Panel title="Trucks booked" tight><table><thead><tr><th>Order</th><th>Shipment</th><th>Where it is</th><th>Delivery</th><th className="num">Price</th></tr></thead><tbody>{(ships.data || []).map((s) => <tr key={s.order_id}><td><Open kind="order" id={s.order_id}>{s.order}</Open><div className="muted tiny">{s.customer}</div></td><td className="mono">{s.tms_ref}</td><td>{s.shipment?.phase_label || "Not found in the TMS"}</td><td className="mono small">{fmtT(s.shipment?.delivered_at || s.shipment?.delivery_close)}</td><td className="num">{money(s.shipment?.price)}</td></tr>)}
+      <Panel title="Trucks booked" tight><table><thead><tr><th>Order</th><th>Shipment</th><th>Where it is</th><th>Delivery</th><th className="num">Price</th></tr></thead><tbody>{(ships.data || []).map((s) => <tr key={s.id}><td><Open kind="order" id={s.orders[0].id}>{names(s.orders)}</Open><div className="muted tiny">{s.customer}</div></td><td className="mono">{s.tms_ref}</td><td>{s.shipment?.phase_label || "Not found in the TMS"}</td><td className="mono small">{fmtT(s.shipment?.delivered_at || s.shipment?.delivery_close)}</td><td className="num">{money(s.shipment?.price)}</td></tr>)}
         {!ships.data?.length && <tr><td colSpan={5} className="empty">{ships.error || "No trucks are booked yet."}</td></tr>}</tbody></table></Panel>
-      <Panel title="Orders without a booked truck" tight><table><tbody>{free.map((o: any) => <tr key={o.id}><td><Open kind="order" id={o.id}>{o.number}</Open><div className="muted tiny">{o.customer}</div></td><td className="mono small">{fmtT(o.due)}</td><td><Chip s={o.status} /></td><td className="right"><button className="btn sm" onClick={() => setQuote(o)}>Get prices</button></td></tr>)}{!free.length && <tr><td className="empty">None right now.</td></tr>}</tbody></table></Panel>
-      {quote && <Quote order={quote} onClose={() => setQuote(null)} onDone={() => ships.reload()} />}
+      {(stops.data || []).map((d) => <Departure key={d.id} d={d} onDone={() => { ships.reload(); stops.reload(); }} />)}
+      {stops.data && !stops.data.length && <Panel title="Stops without a truck"><p className="muted" style={{ margin: 0 }}>None right now. Every order on an outbound truck is booked.</p></Panel>}
     </div>);
 }
 

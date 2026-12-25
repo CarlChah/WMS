@@ -18,7 +18,7 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 | --- | --- | --- |
 | `engine/` | Decision logic, no web or database code | `routing` `batching` `allocation` `schedule` `putaway` `slotting` `labor` `dock` `cartonize` `stock` `standards` |
 | `api/app/` | Service | `planner.py` makes the plan, `floor.py` runs the clock and does the tasks, `ops.py` opens days and orders, `world.py` holds live state |
-| `web/` | Screens | |
+| `web/` | Screens | menu in `lib/nav.ts`, side panels in `components/details.tsx` |
 
 ## Where the ideas came from
 
@@ -34,11 +34,26 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] Engine with tests
 - [x] Data model, sign-in, sample warehouse
 - [x] Live clock and planner: releases, replans, joins new orders to trips under way
-- [ ] API routes
-- [ ] Screens
-- [ ] Your own data by Excel
-- [ ] TMS connection
-- [ ] Tests, Docker, hosting file, README
+- [x] API routes
+- [x] 21 screens, desktop and phone, and the floor screen
+- [x] Your own data by Excel: template, check, upload, go back to the sample
+- [x] TMS connection: price and book stops or whole trucks through a customer portal link, tried against a local copy of the TMS
+- [x] API tests on SQLite and PostgreSQL, Docker files, `render.yaml`, CI, README
+- [ ] The Docker images and CI have not run yet: no Docker daemon where this was written
+
+## Next, best first
+
+1. Go-live mode: the real clock, people confirm everything on the floor screen, no made-up surprises.
+2. What-if for the whole day: run the rest of the day in a copy with other rules or people, and compare.
+3. Paste or upload orders as CSV during the day.
+4. A silent floor phone gives its task back after a few minutes.
+5. Waves by hand: pick orders and release them together.
+6. Returns, kitting, labels to print.
+
+## Working on it
+
+`make test` runs everything. Anything that changes live data goes through `core.change()`, which locks, plans again and tells
+open screens. A database column added to a model is added to an existing database at start (`db.py`).
 
 ## Choices made without asking (all easy to change)
 

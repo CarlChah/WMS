@@ -258,6 +258,7 @@ class Customer(Owned, Base):
     route: Mapped[str] = _s(40)  # the truck it usually ships on
     city: Mapped[str] = _s(80)
     state: Mapped[str] = _s(4)
+    zip: Mapped[str] = _s(10)  # where it is delivered: the TMS prices by ZIP code
 
 
 class Departure(Owned, Base):

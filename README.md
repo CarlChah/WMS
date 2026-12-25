@@ -1,0 +1,96 @@
+# Gehirn WMS
+
+A warehouse management system that decides: when to pick, how to pick, where to store, who does what next, and how many
+people to have in. When something changes, such as a new order, a late truck or a call-out, it plans everything that is
+not yet on the floor again and says what moved and why.
+
+It comes with a sample company, **Bayline Supply**, on made-up data, so everything runs with one command.
+
+![Control tower](docs/img/control-tower.png)
+
+| Picking plan | Where to store |
+|---|---|
+| ![Picking plan](docs/img/picking-plan.png) | ![Where to store](docs/img/where-to-store.png) |
+
+| Labor plan | Orders |
+|---|---|
+| ![Labor plan](docs/img/labor.png) | ![Orders](docs/img/orders.png) |
+
+## What it does
+
+| Area | What you get |
+| --- | --- |
+| **Control tower** | The floor live on a map, what leaves next, problems with ready-made answers, what the planner just changed |
+| **Orders** | Add an order and see, before saving, when it will be ready, whose trip it joins and what it does to every other order. Rush, hold, cancel, move to another truck |
+| **Picking plan** | Who picks what and when. Compares picking one order at a time, batches, carts and zones on today's own orders |
+| **Tasks** | Every job on the floor in the order it will be done. Give one to a person or move it up. Lift drivers get a second job on the way back |
+| **Receiving and shipping** | Doors for arriving trucks, putaway locations with reasons, pallets straight across the dock for orders that wait, boxes chosen for the lowest cost |
+| **Stock** | Lots, expiry, refills, full history of each product, cycle counts chosen by risk, reorder points and quantities |
+| **Where to store** | Which product belongs in which pick location, what the move saves and when it pays back |
+| **Labor** | Work against people hour by hour, who should switch jobs and when, what-if for call-outs and volume, performance against standards |
+| **Floor screen** | A page for a phone or scanner: one task at a time, confirm, report a shortage |
+| **Results** | On time, complete, cost per order, walking saved, all as CSV too |
+| **Your data** | One Excel file. Only products and orders are needed; see below |
+| **Connections** | Books trucks in the GehirnTruckOp TMS, and takes orders from a shop or ERP |
+
+## Run it
+
+With Docker:
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:3000> and choose the demo, or create an account. The API describes itself at <http://localhost:8000/docs>.
+
+Without Docker (Python 3.11+ and Node 20+):
+
+```bash
+make setup      # once
+make api        # terminal 1: API on :8000 with a SQLite file
+make web        # terminal 2: web app on :3000
+make test
+```
+
+To put it online, open Render, choose New, Blueprint, and pick this repository: [`render.yaml`](render.yaml) creates the
+API, the web app and the database. It deploys the `main` branch. The comments in that file say what the free plan leaves out.
+
+## Your own warehouse
+
+**Setup, Your data** has a template workbook that is already filled in with a small example.
+
+1. Fill in *Products* and *Orders*. Every other sheet (stock, locations, customers, trucks, people, deliveries, rules) is optional.
+   What is left out gets a sensible default, and the screen lists what was assumed.
+2. Upload it. Column names from other systems, such as SKU or Qty, are understood. Problems are listed by sheet and row, in plain words.
+3. Load it. The sample is kept and you can go back to it.
+
+The clock is simulated: people "do" their tasks at the pace of the labor standards unless somebody confirms them on the floor screen.
+
+## The TMS
+
+**Setup, Connections**: paste a customer portal link from the TMS and the ZIP code of the warehouse. All orders for one address
+on one truck become one shipment; price a stop or the whole truck, choose the service, book, and follow where it is. The warehouse
+acts as one of the TMS's customers, so the TMS needs no change.
+
+Other programs use an access key: `POST /api/link/orders`, `GET /api/link/orders/{ref}`, `GET /api/link/stock`,
+`GET /api/link/departures`, `POST /api/link/inbound`.
+
+## Accounts
+
+Each company sees only its own data. The **owner** also manages the team and keys, a **manager** runs the warehouse, an
+**associate** sees only the floor screen. The demo makes a private copy that can be saved to an account.
+
+## How it decides
+
+| Decision | Method |
+| --- | --- |
+| Which orders to pick together | Savings-based batching with real walking distances, within cart, weight and due-time limits |
+| Walking path | Shortest route through the aisles, compared with the S-shape |
+| When, and who | Schedule built back from truck times, by skill, distance and due time, improved within a time budget |
+| Release | Work is released to the floor in small steps, so that most of it can still change |
+| Where to put a pallet | Cost of travel now and later, rotation, temperature, weight, congestion |
+| Slotting | Savings of each move against its cost |
+| Staffing | A mixed-integer model (HiGHS) of hours, skills and switches |
+
+`engine/` holds this logic with no web or database code, `api/` the service, `web/` the screens. [PLAN.md](PLAN.md) has the
+status, the choices made and what comes next.

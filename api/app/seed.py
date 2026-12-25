@@ -81,6 +81,8 @@ SUPPLIERS = ["Northgate Foods", "Clearbrook Beverages", "Union Paper Works", "Ha
 TOWNS = [("Worcester", "MA"), ("Springfield", "MA"), ("Lowell", "MA"), ("Quincy", "MA"), ("Nashua", "NH"), ("Manchester", "NH"), ("Portland", "ME"), ("Providence", "RI"),
          ("Hartford", "CT"), ("New Haven", "CT"), ("Albany", "NY"), ("Burlington", "VT"), ("Framingham", "MA"), ("Salem", "MA"), ("Brockton", "MA"), ("Stamford", "CT"),
          ("Concord", "NH"), ("Newport", "RI")]
+ZIPS = {"Worcester": "01608", "Springfield": "01103", "Lowell": "01852", "Quincy": "02169", "Nashua": "03060", "Manchester": "03101", "Portland": "04101", "Providence": "02903", "Hartford": "06103",
+        "New Haven": "06510", "Albany": "12207", "Burlington": "05401", "Framingham": "01702", "Salem": "01970", "Brockton": "02301", "Stamford": "06901", "Concord": "03301", "Newport": "02840"}
 ROUTES = [  # the trucks of every day
     {"route": "North stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["10:30"]}, {"route": "Boston stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["12:00"]},
     {"route": "South stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["17:00"]}, {"route": "West stores", "carrier": "GehirnTruckOp", "kind": "truck", "times": ["19:00"]},
@@ -224,10 +226,10 @@ def generate(seed: int | None = None) -> dict:
             route = "West stores"
         ch = chains[i % 4]
         customers.append({"code": f"S{i + 1:03d}", "name": f"{ch} {town}{' ' + str(i // len(TOWNS) + 1) if i >= len(TOWNS) else ''}", "channel": "store", "priority": 3 if ch == "Greenleaf Market" else 2 if ch == "Corner Pantry" else 1,
-                          "min_shelf_days": 7, "route": route, "city": town, "state": state})
+                          "min_shelf_days": 7, "route": route, "city": town, "state": state, "zip": ZIPS[town]})
     for i, nm in enumerate(["Atlantic Foodservice", "Bluebird Hotels", "Campus Dining Group", "Harborview Hospital", "Metro Office Supply", "New England Vending", "Old Mill Restaurants", "Pinecrest Schools"]):
         town, state = TOWNS[(i * 5) % len(TOWNS)]
-        customers.append({"code": f"W{i + 1:03d}", "name": nm, "channel": "wholesale", "priority": 3 if i in (0, 3) else 2 if i % 2 else 1, "min_shelf_days": 10, "route": "Wholesale", "city": town, "state": state})
+        customers.append({"code": f"W{i + 1:03d}", "name": nm, "channel": "wholesale", "priority": 3 if i in (0, 3) else 2 if i % 2 else 1, "min_shelf_days": 10, "route": "Wholesale", "city": town, "state": state, "zip": ZIPS[town]})
     customers.append({"code": "WEB", "name": "Online shop", "channel": "online", "priority": 1, "min_shelf_days": 60, "route": "Parcel", "city": "", "state": ""})
     customers.append({"code": "WEBX", "name": "Online shop, express", "channel": "online", "priority": 2, "min_shelf_days": 60, "route": "Parcel", "city": "", "state": ""})
     crew = [(["lift", "dock", "count"], 360, 870), (["lift", "dock", "case"], 360, 870), (["lift", "count", "case"], 660, 1200), (["dock", "lift", "case"], 360, 870), (["dock", "pack", "case"], 660, 1200),

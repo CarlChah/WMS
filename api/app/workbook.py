@@ -79,7 +79,8 @@ SHEETS: dict[str, tuple[str, list[Col]]] = {
     "Customers": ("Who you ship to. Leave it out and the names on the orders are used.", [
         C("code", "Customer code", "text", True, "", "C-01", also=("code", "customer")), C("name", "Name", "text", True, "", "Corner Pantry Lowell", also=("customer name",)), C("channel", "Type", "choice", False, "online orders ship as parcels.", "store", ("store", "wholesale", "online")),
         C("priority", "Priority", "int", False, "1 standard, 2 preferred, 3 key account.", 1, lo=1, hi=3), C("route", "Truck route", "text", False, "A route from the Trucks sheet.", "North", also=("route",)), C("min_shelf_days", "Min days left", "int", False, "Refuses stock with fewer days before it expires.", 10, lo=0, hi=5000),
-        C("city", "City", "text", False, "", "Lowell"), C("state", "State", "text", False, "", "MA")]),
+        C("city", "City", "text", False, "", "Lowell"), C("state", "State", "text", False, "", "MA"),
+        C("zip", "ZIP code", "text", False, "Needed only to book trucks in the TMS.", "01852", also=("zip", "zipcode", "postal code"))]),
     "Trucks": ("When trucks leave. Leave it out for a noon and a five o'clock truck, and a parcel pickup at five.", [
         C("route", "Route", "text", True, "", "North"), C("times", "Leaves at", "text", True, "One or more times, with commas.", "10:30, 15:00", also=("times", "departure", "departure times")), C("carrier", "Carrier", "text", False, "", "GehirnTruckOp"),
         C("kind", "Type", "choice", False, "", "truck", ("truck", "parcel")), C("days", "Days", "text", False, "Empty: every day. Else for example Mon, Tue, Fri.", "")]),
@@ -93,6 +94,12 @@ SHEETS: dict[str, tuple[str, list[Col]]] = {
         C("key", "Setting", "text", True, "A name from the list on the Read me sheet.", "each_orders"), C("value", "Value", "text", True, "", 12)]),
 }
 EXTRA_RULES = {"company": "Name of the warehouse", "start": "First morning, for example 2027-01-11 06:00. Empty: the day of the first order."}
+
+
+def _zip(v) -> str:
+    """Excel turns 01852 into the number 1852; put the zero back."""
+    z = str(v or "").strip().split("-")[0].split(".")[0]
+    return z.zfill(5)[:10] if z.isdigit() else z[:10]
 
 
 def spec() -> list[dict]:
@@ -337,7 +344,7 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
         want = str(r.get("route") or "").lower()
         if want and want not in rname:
             rep.err("Customers", r["_row"], "Truck route", f"{r['route']} is not on the Trucks sheet.")
-        c = {"code": r["code"], "name": r["name"], "channel": ch, "priority": r.get("priority", 1), "route": rname.get(want) or (parcel if ch == "online" else truck), "min_shelf_days": r.get("min_shelf_days", 0), "city": r.get("city", ""), "state": str(r.get("state", ""))[:4]}
+        c = {"code": r["code"], "name": r["name"], "channel": ch, "priority": r.get("priority", 1), "route": rname.get(want) or (parcel if ch == "online" else truck), "min_shelf_days": r.get("min_shelf_days", 0), "city": r.get("city", ""), "state": str(r.get("state", ""))[:4], "zip": _zip(r.get("zip", ""))}
         clist.append(c)
         by_name[str(r["code"]).lower()] = by_name[str(r["name"]).lower()] = c["code"]
     made = 0
@@ -628,8 +635,8 @@ def template_bytes() -> bytes:
     _sheet(wb, "Products", [dict(zip(keys, p)) for p in prods])
     lines = [("SO-1001", "C-01", "A-100", 6), ("SO-1001", "C-01", "A-200", 4), ("SO-1001", "C-01", "B-100", 10), ("SO-1002", "C-02", "A-110", 60), ("SO-1002", "C-02", "A-300", 8), ("SO-1003", "C-03", "A-210", 5), ("SO-1003", "C-03", "A-100", 3), ("WEB-1", "C-04", "B-100", 1), ("WEB-1", "C-04", "B-200", 2), ("WEB-2", "C-04", "B-110", 1), ("WEB-3", "C-04", "B-200", 1), ("WEB-3", "C-04", "B-110", 2)]
     _sheet(wb, "Orders", [{"number": n, "customer": c, "sku": s, "qty": q, "created": d + timedelta(hours=8 if n == "WEB-3" else 5)} for n, c, s, q in lines])
-    _sheet(wb, "Customers", [{"code": "C-01", "name": "Corner Pantry Lowell", "channel": "store", "priority": 2, "route": "North", "min_shelf_days": 10, "city": "Lowell", "state": "MA"}, {"code": "C-02", "name": "Campus Dining", "channel": "wholesale", "priority": 3, "route": "South", "min_shelf_days": 14, "city": "Providence", "state": "RI"},
-                             {"code": "C-03", "name": "Village Grocer Nashua", "channel": "store", "priority": 1, "route": "North", "city": "Nashua", "state": "NH"}, {"code": "C-04", "name": "Online shop", "channel": "online", "priority": 1, "route": "Parcel"}])
+    _sheet(wb, "Customers", [{"code": "C-01", "name": "Corner Pantry Lowell", "channel": "store", "priority": 2, "route": "North", "min_shelf_days": 10, "city": "Lowell", "state": "MA", "zip": "01852"}, {"code": "C-02", "name": "Campus Dining", "channel": "wholesale", "priority": 3, "route": "South", "min_shelf_days": 14, "city": "Providence", "state": "RI", "zip": "02903"},
+                             {"code": "C-03", "name": "Village Grocer Nashua", "channel": "store", "priority": 1, "route": "North", "city": "Nashua", "state": "NH", "zip": "03060"}, {"code": "C-04", "name": "Online shop", "channel": "online", "priority": 1, "route": "Parcel"}])
     _sheet(wb, "Trucks", [{"route": "North", "times": "11:00", "carrier": "GehirnTruckOp", "kind": "truck"}, {"route": "South", "times": "13:30", "carrier": "GehirnTruckOp", "kind": "truck"}, {"route": "Parcel", "times": "12:30, 17:00", "carrier": "Parcel carrier", "kind": "parcel"}])
     _sheet(wb, "People", [{"code": "W01", "name": "Maya Torres", "skills": "lift, receiving, count", "shift_start": "06:00", "shift_end": "14:30", "wage": 29}, {"code": "W02", "name": "Dan Brooks", "skills": "receiving, lift, case", "shift_start": "06:00", "shift_end": "14:30", "wage": 27}, {"code": "W03", "name": "Tom Murphy", "skills": "case, piece", "shift_start": "06:00", "shift_end": "14:30", "wage": 26},
                           {"code": "W04", "name": "Ivy Chen", "skills": "piece, pack", "shift_start": "09:00", "shift_end": "17:30", "wage": 26}])
