@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { num, PRIORITY, sendFile } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { ClientSelect, useClients } from "./billing";
 import { useDetail } from "./detailctx";
 import { Chip, Drawer, useAct } from "./ui";
 
@@ -55,7 +56,8 @@ const SIZES: [string, string][] = [["l_in", "Length, in"], ["w_in", "Width, in"]
 export function ProductForm({ onClose }: { onClose: () => void }) {
   const { run, busy } = useAct();
   const { open } = useDetail();
-  const [p, setP] = useState<any>({ code: "", name: "", kind: "case", per_case: "", per_pallet: "", zone: "ambient", hazmat: "no", family: "", supplier: "" });
+  const [p, setP] = useState<any>({ code: "", name: "", kind: "case", per_case: "", per_pallet: "", zone: "ambient", hazmat: "no", family: "", supplier: "", client: "" });
+  const clients = useClients();
   const text = (k: string, label: string, more: any = {}) => <label className="field"><span>{label}</span><input {...more} type={more.type || "text"} value={p[k] ?? ""} onChange={(e) => setP({ ...p, [k]: e.target.value })} /></label>;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,7 +73,8 @@ export function ProductForm({ onClose }: { onClose: () => void }) {
           {p.kind === "piece" && text("per_case", "Pieces in a case", { type: "number", min: 1 })}
           <label className="field"><span>Temperature</span><select value={p.zone} onChange={(e) => setP({ ...p, zone: e.target.value })}><option value="ambient">Ambient</option><option value="chilled">Chilled</option></select></label>
           <label className="field"><span>Hazardous</span><select value={p.hazmat} onChange={(e) => setP({ ...p, hazmat: e.target.value })}><option value="no">No</option><option value="yes">Yes</option></select></label>
-          {text("family", "Family", { maxLength: 60 })}{text("supplier", "Supplier", { maxLength: 80 })}</div>
+          {text("family", "Family", { maxLength: 60 })}{text("supplier", "Supplier", { maxLength: 80 })}
+          {clients.length > 0 && <label className="field"><span>Whose goods</span><ClientSelect value={p.client} onChange={(client) => setP({ ...p, client })} clients={clients} /></label>}</div>
         <details><summary className="small muted" style={{ cursor: "pointer" }}>Size, cost and sales (optional)</summary>
           <div className="grid g2" style={{ marginTop: 10 }}>{SIZES.map(([k, l]) => <div key={k}>{text(k, l, { type: "number", step: "any", min: 0 })}</div>)}</div></details>
         <p className="small muted" style={{ margin: 0 }}>It gets a free pick location right away. Its first stock comes in with a delivery, on the Receiving screen.</p>

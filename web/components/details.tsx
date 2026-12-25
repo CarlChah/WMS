@@ -2,6 +2,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { KIND_LABEL, PRIORITY, SKILL_LABEL, fmtT, hrs, minsBetween, money, num, span } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { ClientSelect, useClients } from "./billing";
 import { AddressFields } from "./records";
 import { DetailCtx, useDetail, type DetailKind } from "./detailctx";
 import { Columns } from "./charts";
@@ -77,7 +78,7 @@ function OrderView({ id, onClose, back }: P) {
       {o.kits.map((k: any) => <div key={k.code} className="note" style={{ marginBottom: 8 }}><b>{num(k.qty)} × {k.name}</b>, put together at packing. Each has {k.parts.map((p: any) => `${p.qty} ${p.name}`).join(", ")}.</div>)}
       <div className="scroll"><table><thead><tr><th>Product</th><th>From</th><th className="num">Ordered</th><th className="num">Picked</th><th /></tr></thead>
         <tbody>{o.items.map((l: any) => (
-          <tr key={l.id}><td><Open kind="sku" id={l.sku_id}>{l.name}</Open><div className="muted tiny mono">{l.sku}</div></td><td className="mono small">{l.loc}{l.pallet_qty > 0 && <div className="muted tiny">{num(l.pallet_qty)} as full pallets</div>}</td><td className="num">{num(l.qty)}</td><td className="num">{num(l.picked)}</td><td>{l.short > 0 && <Chip label={`${num(l.short)} short`} tone="bad" />}</td></tr>))}</tbody></table></div>
+          <tr key={l.id}><td><Open kind="sku" id={l.sku_id}>{l.name}</Open><div className="muted tiny"><span className="mono">{l.sku}</span>{l.client && ` · ${l.client}`}</div></td><td className="mono small">{l.loc}{l.pallet_qty > 0 && <div className="muted tiny">{num(l.pallet_qty)} as full pallets</div>}</td><td className="num">{num(l.qty)}</td><td className="num">{num(l.picked)}</td><td>{l.short > 0 && <Chip label={`${num(l.short)} short`} tone="bad" />}</td></tr>))}</tbody></table></div>
       <H>Work for this order</H>
       <TaskLines tasks={o.tasks} />
       <H>History</H>
@@ -142,6 +143,7 @@ function SkuView({ id, onClose, back }: P) {
   const { data: k, error } = useLiveApi<any>(`/api/skus/${id}`);
   const { run, busy } = useAct();
   const [edit, setEdit] = useState<any>(null);
+  const clients = useClients();
   if (!k) return <Frame title="Product" onClose={onClose} back={back}><Loading error={error} /></Frame>;
   const hist = k.history.map((v: number, i: number) => ({ label: i === k.history.length - 1 ? "last day" : `${k.history.length - i} days ago`, value: v }));
   const adjust = (s: any) => {
@@ -177,15 +179,17 @@ function SkuView({ id, onClose, back }: P) {
         <dt><Term t="Pick location">Pick location</Term></dt><dd className="mono">{k.loc || "None. It is picked from full pallets only."} {k.loc && <span className="muted">{num(k.face)} there now</span>}</dd>
         <dt>Refilled</dt><dd>below {num(k.face_min)}, up to {num(k.face_max)}</dd>
         <dt><Term t="Reorder point">Order again at</Term></dt><dd>{num(k.reorder_at)}, of which {num(k.safety)} <Term t="Safety stock">safety stock</Term></dd>
+        {clients.length > 0 && <><dt>Whose goods</dt><dd>{k.client || "Our own"}</dd></>}
         <dt>Supplier</dt><dd>{k.supplier || "Not set"}, {num(k.lead_days, 0)} days</dd>
         <dt>Size</dt><dd>{k.size.join(" × ")} in, {k.lb} lb, {num(k.per_pallet)} on a pallet</dd>
         <dt>Value</dt><dd>{money(k.value)} on hand, {money(k.unit_value, 2)} each</dd>
       </dl>
       {edit ? <form style={{ display: "grid", gap: 12, marginTop: 14 }} onSubmit={async (e) => { e.preventDefault(); if (await run(`/api/skus/${id}`, edit, "Saved.", { method: "PATCH" })) setEdit(null); }}>
         <label className="field"><span>Name</span><input type="text" required maxLength={120} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+        {clients.length > 0 && <label className="field"><span>Whose goods</span><ClientSelect value={edit.client} onChange={(client) => setEdit({ ...edit, client })} clients={clients} /></label>}
         <div className="grid g3">{EDIT.filter(([f]) => f !== "per_case" || k.kind === "each").map(([f, l, t]) => <label key={f} className="field"><span>{l}</span><input type={t || "number"} step="any" value={edit[f]} onChange={(e) => setEdit({ ...edit, [f]: e.target.value })} /></label>)}</div>
         <div className="row"><button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button></div></form>
-        : <div className="mt"><button className="btn sm" onClick={() => setEdit({ ...Object.fromEntries(EDIT.map(([f]) => [f, k[f]])), name: k.name, l_in: k.size[0], w_in: k.size[1], h_in: k.size[2], value: k.unit_value })}>Change these</button></div>}
+        : <div className="mt"><button className="btn sm" onClick={() => setEdit({ ...Object.fromEntries(EDIT.map(([f]) => [f, k[f]])), name: k.name, client: clients.find((c) => c.id === k.client_id)?.code || "", l_in: k.size[0], w_in: k.size[1], h_in: k.size[2], value: k.unit_value })}>Change these</button></div>}
       <H>Movements</H>
       <div className="scroll" style={{ maxHeight: 320 }}><table><tbody>{k.txns.map((t: any, i: number) => <tr key={i}><td className="mono small muted">{fmtT(t.ts)}</td><td>{TXN[t.kind] || t.kind}</td><td className="num">{t.qty > 0 ? "+" : ""}{num(t.qty)}</td><td className="mono small">{t.frm}{t.to && t.to !== t.frm && ` to ${t.to}`}</td><td className="small muted">{t.ref} {t.actor}</td></tr>)}</tbody></table></div>
     </Frame>

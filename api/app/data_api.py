@@ -236,6 +236,9 @@ def export(what: str, db: Session = Depends(get_db), days: int = Query(7, ge=1, 
     elif what == "history":
         names = dict(db.execute(select(M.Sku.id, M.Sku.code)).all())
         rows = [{"time": iso(t.ts), "kind": t.kind, "product": names.get(t.sku_id, ""), "quantity": t.qty, "from": t.frm, "to": t.to, "reference": t.ref, "by": t.actor} for t in db.scalars(select(M.Txn).where(M.Txn.ts >= a).order_by(M.Txn.id).limit(100000))]
+    elif what == "invoices":  # every one, a row for each line: the shape accounting programs import
+        rows = [{"invoice": v.number, "client": v.bill_to.get("name", ""), "date": iso(v.made), "due": iso(v.due), "from": iso(v.start), "to": iso(v.end), "status": v.status, "item": l["label"], "quantity": l["qty"], "unit": l["unit"], "price": l["price"], "amount": l["amount"]}
+                for v in db.scalars(select(M.Invoice).where(M.Invoice.status != "void").order_by(M.Invoice.id)) for l in [*v.lines, *([{"label": "Sales tax", "qty": 1, "unit": "", "price": v.tax, "amount": v.tax}] if v.tax else [])]]
     else:
         bad("There is no such export.", 404)
     return _csv(rows, f"wms-{what}-{now:%Y-%m-%d}.csv")

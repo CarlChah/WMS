@@ -10,7 +10,7 @@ export const MENU: NavGroup[] = [
     id: "operations", label: "Operations", items: [
       { href: "/", label: "Control tower", hint: "The floor right now, and what needs you", words: "home map live alerts dashboard kpi" },
       { href: "/orders", label: "Orders", hint: "Every order, and what a new one does to the plan", words: "customers sales add new order rush hold cancel" },
-      { href: "/customers", label: "Customers", hint: "Who you ship to: address, truck route, priority and shelf life", words: "accounts ship to address stores buyers clients route" },
+      { href: "/customers", label: "Customers", hint: "Who you ship to: address, truck route, priority and shelf life", words: "accounts ship to address stores buyers route" },
       { href: "/plan", label: "Picking plan", hint: "When to pick, how to pick, and who picks what", words: "schedule gantt wave batch zone release streaming optimizer" },
       { href: "/trial", label: "Try a day", hint: "Run the rest of the day with other rules, people or orders, and compare", words: "what-if simulation scenario compare experiment lab" },
       { href: "/tasks", label: "Tasks", hint: "Every job on the floor: assign, move up, cancel", words: "work queue refill putaway pack load" },
@@ -41,6 +41,7 @@ export const MENU: NavGroup[] = [
   {
     id: "reports", label: "Reports", items: [
       { href: "/reports", label: "Results", hint: "Service, cost and labor, day by day", words: "kpi on time cost per order trend export csv" },
+      { href: "/billing", label: "Client billing", hint: "What companies pay you for storing and handling their goods, and their invoices", words: "3pl clients invoice rates prices storage fees charge accounts receivable minimum" },
       { href: "/activity", label: "Activity log", hint: "Everything that happened, and who did it", words: "events history audit" },
     ],
   },

@@ -71,6 +71,7 @@ class World:
         self.lay, self.places = S.layout_of(self.co)
         self.skus, self.locs, self.loc_id = static(db)
         self.customers = {c.id: c for c in db.scalars(select(M.Customer))}
+        self.clients = dict(db.execute(select(M.Client.id, M.Client.code)).all())  # codes, by id
         self.orders = {o.id: o for o in db.scalars(select(M.Order).where(M.Order.status.in_((*OPEN, "hold"))))}
         self.lines: dict[int, list[M.OrderLine]] = defaultdict(list)
         self.line: dict[int, M.OrderLine] = {}

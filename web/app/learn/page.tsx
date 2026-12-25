@@ -12,6 +12,7 @@ const DECISIONS: { q: string; a: string; href: string; go: string }[] = [
   { q: "When to refill", a: "A pick location is refilled before the planned trips empty it, not after. A refill that a trip waits for goes first; the others are done when a lift driver is near.", href: "/tasks", go: "See the tasks" },
   { q: "Which door, which pallet first", a: "Trucks get the door and time that cost the least waiting and driving. A truck with stock an order waits for comes first, and that pallet skips storage.", href: "/inbound", go: "See the docks" },
   { q: "How many people", a: "The work in the orders and the forecast is turned into hours by kind and by hour. A mathematical model then finds the best place for everybody on shift, and says where hours are missing.", href: "/labor", go: "See the labor plan" },
+  { q: "What clients pay", a: "If you store goods for other companies, every pallet location is counted at midnight and every pallet, case and order is counted when the work is done. The invoice adds up days that are on no other invoice, so nothing is billed twice or forgotten.", href: "/billing", go: "See client billing" },
   { q: "What to order", a: "Four weeks of sales set the average and how much it swings. The order point covers the days until delivery plus safety stock for the availability you ask for.", href: "/reorder", go: "See what to order" },
 ];
 

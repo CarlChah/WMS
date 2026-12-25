@@ -39,6 +39,7 @@ def _on_order(db: Session) -> dict[int, tuple[int, datetime]]:
 def sku_rows(w: World) -> list[dict]:
     today, coming, rows = w.now.date(), _on_order(w.db), []
     waiting: dict[int, int] = defaultdict(int)
+    names = dict(w.db.execute(select(M.Client.id, M.Client.name)).all())
     for o in w.orders.values():
         if o.status in ("open", "working"):
             for l in w.lines[o.id]:
@@ -65,12 +66,12 @@ def sku_rows(w: World) -> list[dict]:
             flags.append("held")
         rows.append({"id": k.id, "code": k.code, "name": k.name, "family": k.family, "kind": k.kind, "zone": k.zone, "hazmat": k.hazmat, "abc": k.abc, "loc": w.locs[k.face_id].code if k.face_id else "", "on_hand": good, "held": held, "face": face, "face_min": k.face_min, "face_max": k.face_max, "waiting": waiting.get(k.id, 0),
                      "coming": inc, "coming_at": iso(eta), "units_day": round(k.units_day, 1), "lines_day": round(k.lines_day, 1), "days_left": round(days, 1) if days is not None else None, "expiry": iso(exp), "reorder_at": pol.reorder_at, "safety": pol.safety, "order_qty": pol.order_qty, "value": round(good * k.value),
-                     "supplier": k.supplier, "lead_days": k.lead_days, "flags": flags})
+                     "supplier": k.supplier, "lead_days": k.lead_days, "client": names.get(k.client_id, ""), "client_id": k.client_id, "flags": flags})
     return rows
 
 
 @router.get("/api/stock")
-def stock(db: Session = Depends(dbm.get_db), q: str | None = None, flag: str | None = None, sort: str = "code", limit: int = Query(200, le=2000)):
+def stock(db: Session = Depends(dbm.get_db), q: str | None = None, flag: str | None = None, client: int | None = None, sort: str = "code", limit: int = Query(200, le=2000)):
     w = World(db)
     rows = sku_rows(w)
     res = [l for l in w.locs.values() if l.kind == "reserve"]
@@ -81,6 +82,8 @@ def stock(db: Session = Depends(dbm.get_db), q: str | None = None, flag: str | N
     if q:
         words = q.lower().split()
         rows = [r for r in rows if all(x in f"{r['code']} {r['name']} {r['family']} {r['loc']} {r['supplier']}".lower() for x in words)]
+    if client is not None:  # 0: the warehouse's own goods
+        rows = [r for r in rows if (r["client_id"] or 0) == client]
     if flag:
         rows = [r for r in rows if flag in r["flags"]]
     key = {"days": lambda r: r["days_left"] if r["days_left"] is not None else 1e9, "value": lambda r: -r["value"], "fast": lambda r: -r["lines_day"], "waiting": lambda r: -r["waiting"]}.get(sort, lambda r: r["code"])
@@ -133,7 +136,7 @@ def edit_sku(sid: int, body: dict = Body(...)):
         if k is None:
             bad("No such product.", 404)
         records.edit_sku_fields(k, body)
-        for f in ("name", "family", "supplier", *records.SKU_NUMBERS):
+        for f in ("name", "family", "supplier", "client_id", *records.SKU_NUMBERS):
             setattr(w.skus[sid], f, getattr(k, f))
         records.remember(w.db, "skus", [records._saved_sku(w, k)])
         w.db.flush()

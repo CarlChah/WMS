@@ -1,6 +1,9 @@
 """Warehouse terms in plain words. Shown as tooltips across the interface."""
 
 GLOSSARY = {
+    "Client": "A company whose goods this warehouse stores and ships for a fee. The people its orders go to are customers.",
+    "Left after labor": "What a client was billed, less what the picking, packing, receiving and refilling for them cost, and their boxes. Rent, equipment and office work still have to come out of it.",
+    "Pallet location": "One place that holds one pallet: in the racks, at a pick location, or on the dock.",
     "WMS": "Warehouse management system: the software that decides and records what happens in a warehouse.",
     "Order streaming": "Handing work to the floor a little at a time, just before it should start. Whatever is not handed out yet can still be changed, so a late order can join a trip.",
     "Wave": "A block of orders released to the floor together, usually everything for the next few trucks.",

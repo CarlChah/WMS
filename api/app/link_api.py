@@ -147,8 +147,8 @@ def link_order_state(ref: str, cid: int = Depends(by_key), db: Session = Depends
 def link_stock(cid: int = Depends(by_key), db: Session = Depends(dbm.get_db)):
     have = dict(db.execute(select(M.Stock.sku_id, func.sum(M.Stock.qty)).where(M.Stock.status == "available").group_by(M.Stock.sku_id)).all())
     want = dict(db.execute(select(M.OrderLine.sku_id, func.sum(M.OrderLine.qty - M.OrderLine.picked)).join(M.Order, M.Order.id == M.OrderLine.order_id).where(M.Order.status.in_(("open", "working", "hold"))).group_by(M.OrderLine.sku_id)).all())
-    left = kits.free(db)
-    return [{"sku": k.code, "name": k.name, "on_hand": have.get(k.id, 0), "promised": want.get(k.id, 0), "free": max(0, have.get(k.id, 0) - want.get(k.id, 0))} for k in db.scalars(select(M.Sku).where(M.Sku.active.is_(True)).order_by(M.Sku.code))] + [
+    left, whose = kits.free(db), dict(db.execute(select(M.Client.id, M.Client.code)).all())
+    return [{"sku": k.code, "client": whose.get(k.client_id, ""), "name": k.name, "on_hand": have.get(k.id, 0), "promised": want.get(k.id, 0), "free": max(0, have.get(k.id, 0) - want.get(k.id, 0))} for k in db.scalars(select(M.Sku).where(M.Sku.active.is_(True)).order_by(M.Sku.code))] + [
         {"sku": k.code, "name": k.name, "on_hand": 0, "promised": 0, "free": kits.can_make(k, left), "kit": True} for k in kits.by_code(db).values()]
 
 

@@ -189,11 +189,13 @@ class Ops:
         y = today - timedelta(days=1)
         a = datetime(y.year, y.month, y.day)
         b = a + timedelta(days=1)
+        from .billing import close_day
         from .reports import day_numbers
 
         if not db.scalars(select(M.DayStat).where(M.DayStat.day == y)).first():
             db.flush()
             db.add(M.DayStat(day=y, data=day_numbers(db, a, b)))
+        close_day(db, y)
         used = dict(db.execute(select(M.Txn.sku_id, func.sum(-M.Txn.qty)).where(M.Txn.kind == "pick", M.Txn.ts >= a, M.Txn.ts < b).group_by(M.Txn.sku_id)).all())
         lines = dict(db.execute(select(M.OrderLine.sku_id, func.count()).join(M.Order, M.Order.id == M.OrderLine.order_id).where(M.Order.created >= a, M.Order.created < b).group_by(M.OrderLine.sku_id)).all())
         for s in db.scalars(select(M.Sku)):

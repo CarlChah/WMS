@@ -35,7 +35,7 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] Data model, sign-in, sample warehouse
 - [x] Live clock and planner: releases, replans, joins new orders to trips under way
 - [x] API routes
-- [x] 24 office screens, desktop and phone, and the floor screen
+- [x] 25 office screens, desktop and phone, and the floor screen
 - [x] Your own data by Excel: template, check, upload, go back to the sample
 - [x] Live mode: real clock, people confirm their own work (`services.live`, `floor.catch_up`)
 - [x] Silent floor phones: the simulation takes over after 5 minutes; for real, the office is asked and nothing is taken away
@@ -55,12 +55,14 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] A person on the floor can report a location: it is counted soon, or the office gets an alert
 - [x] Usability review of every screen on desktop and phone, and of the main jobs by keyboard. Rows that open something use `press()`, side panels keep the focus (`ui.tsx`), charts draw at their real width (`useWidth`)
 - [x] Reordering suggests no more pallets than reserve has room for
+- [x] Client billing for goods stored for others (`billing.py`, `rates.py`, `/billing`): a product belongs to a client; `close_day` at midnight keeps the quantities, prices and labor cost of the day (`ClientDay`); an invoice adds up days that are on no other invoice. Drafts follow price changes, sent invoices are fixed. Nothing is emailed
 - [ ] Online on Render: `render.yaml` is written (paid database, about $6.30 a month, Carl agreed 2026-12-25) but has not been used yet
 
 ## Next, best first
 
-1. Carrier rates and tracking numbers on parcel labels. Needs a carrier account, so Carl decides.
-2. Kits with case-picked parts, and kits made ahead into stock. Worth it only if a customer sells many kits.
+1. A sign-in for clients, who then see only their own stock, orders and invoices. Invoices sent to QuickBooks.
+2. Carrier rates and tracking numbers on parcel labels. Needs a carrier account, so Carl decides.
+3. Kits with case-picked parts, and kits made ahead into stock. Worth it only if a customer sells many kits.
 
 ## Working on it
 
@@ -69,6 +71,7 @@ open screens. A database column added to a model is added to an existing databas
 
 ## Choices made without asking (all easy to change)
 
+- Billing: an order with goods of two clients counts as an order for each. A product that changes hands is billed to the new client from that day. Example prices are only filled in when asked for.
 - Name on screen: Gehirn WMS. Sample company: Bayline Supply.
 - Roles: owner, manager, associate. An associate only sees the floor screen.
 - Simulated clock like the TMS, so the demo is alive; tasks can also be confirmed by real people on the floor screen.

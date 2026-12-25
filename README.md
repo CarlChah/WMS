@@ -29,6 +29,7 @@ It comes with a sample company, **Bayline Supply**, on made-up data, so everythi
 | **Customers** | Address, truck route, priority and shelf life rule of everyone you ship to, typed in or from a file |
 | **Kits** | Sets sold under one code. Their parts are reserved and picked, and the packer is told what to put together |
 | **Inspect and recall** | Returns and held stock to decide on, those that orders wait for first. Trace a lot to every customer and stop the rest with one button |
+| **Bill clients** | For goods stored for other companies: each client has its own products and prices. Storage is counted every midnight, receiving, picking, packing and shipping as they happen, and every month becomes an invoice to print or save as PDF. Also what each client leaves after labor and boxes |
 | **Tasks** | Every job on the floor in the order it will be done. Give one to a person or move it up. Lift drivers get a second job on the way back |
 | **Receiving and shipping** | Doors for arriving trucks, putaway locations with reasons, pallets straight across the dock for orders that wait, boxes chosen for the lowest cost |
 | **Stock** | Lots, expiry, refills, full history of each product, cycle counts chosen by risk, reorder points and quantities |

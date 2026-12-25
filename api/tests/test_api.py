@@ -642,3 +642,144 @@ def test_a_report_from_the_floor(client):
     ok(client.post(f"/api/floor/report?worker_id={wid}", json={"loc": loc, "what": "other", "note": "Bent beam"}))
     assert any("Bent beam" in a["message"] for a in ok(client.get("/api/tower"))["alerts"])
     assert client.post(f"/api/floor/report?worker_id={wid}", json={"loc": "ZZ", "what": "count"}).status_code == 400
+
+
+def cents(x):
+    from decimal import ROUND_HALF_UP, Decimal
+
+    return float(Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def test_billing_a_month(client):
+    """From work on the floor to a paid invoice: nothing is billed twice, nothing is left out."""
+    b = ok(client.get("/api/billing"))
+    assert len(b["clients"]) == 3 and b["ready"]["n"] == 3 and b["ready"]["start"] == "2026-12-01" and b["ready"]["end"] == "2026-12-31" and b["sums"]["overdue"] > 0
+    assert client.post("/api/invoices", json={"start": "2027-01-01", "end": "2027-01-11"}).status_code == 400  # today is not over
+    made = ok(client.post("/api/invoices", json={"start": b["ready"]["start"], "end": b["ready"]["end"]}))["invoices"]
+    assert len(made) == 3
+    assert client.post("/api/invoices", json={"start": "2026-12-01", "end": "2026-12-31"}).status_code == 409  # not twice
+    assert ok(client.get("/api/billing"))["ready"] is None
+    v = ok(client.get(f"/api/invoices/{made[0]['id']}"))
+    assert v["status"] == "draft" and all(l["amount"] == cents(round(l["qty"] * l["price"], 6)) for l in v["lines"])
+    assert v["total"] == cents(sum(l["amount"] for l in v["lines"]))
+    assert next(l for l in v["lines"] if l["key"] == "account")["qty"] == 1  # a whole month
+    cid = v["client_id"]
+    # a draft follows its charges and prices, a sent invoice does not
+    x = ok(client.post(f"/api/clients/{cid}/charges", json={"text": "Relabeling", "qty": 3, "price": 55, "unit": "hour", "invoice_id": v["id"]}))
+    ok(client.post(f"/api/clients/{cid}/charges", json={"text": "Credit for a late truck", "price": -40, "invoice_id": v["id"]}))
+    w = ok(client.get(f"/api/invoices/{v['id']}"))
+    assert w["total"] == cents(v["total"] + 125) and len(w["charges"]) == 2
+    rates = {**ok(client.get(f"/api/billing/{cid}"))["rates"], "account": 300}
+    assert ok(client.patch(f"/api/clients/{cid}", json={"rates": rates, "prices_from": "2026-12-01"}))["days"] > 31
+    assert ok(client.get(f"/api/invoices/{v['id']}"))["total"] == cents(w["total"] + 50)
+    ok(client.post(f"/api/invoices/{v['id']}/send"))
+    ok(client.patch(f"/api/clients/{cid}", json={"rates": {**rates, "account": 900}, "prices_from": "2026-12-01"}))
+    assert ok(client.get(f"/api/invoices/{v['id']}"))["total"] == cents(w["total"] + 50)
+    assert client.delete(f"/api/charges/{x['id']}").status_code == 409
+    assert client.post(f"/api/clients/{cid}/charges", json={"text": "Late", "price": 5, "invoice_id": v["id"]}).status_code == 409
+    ok(client.post(f"/api/invoices/{v['id']}/pay", json={}))
+    assert client.post(f"/api/invoices/{v['id']}/void").status_code == 409  # paid
+    # a voided invoice gives its days back
+    gone = made[1]
+    ok(client.post(f"/api/invoices/{gone['id']}/void"))
+    again = ok(client.post("/api/invoices", json={"start": "2026-12-01", "end": "2026-12-31"}))["invoices"]
+    assert [i["client_id"] for i in again] == [gone["client_id"]] and again[0]["total"] == gone["total"] and again[0]["number"] != gone["number"]
+    # on paper and as files
+    p = ok(client.get(f"/api/print/invoices?ids={v['id']},{again[0]['id']}"))
+    assert len(p["items"]) == 2 and p["items"][0]["bill_to"]["name"]
+    assert b"Account fee" in client.get("/api/data/export/invoices.csv").content
+    assert client.get(f"/api/invoices/{v['id']}/days.csv").content.count(b"2026-12-") > 31
+
+
+def test_billing_counts_what_happened(client):
+    """A closed day against the stock history, and prices that change along the way."""
+    from sqlalchemy import select
+
+    from app import db as dbm
+    from app import models as M
+
+    step(client, 1090)  # past midnight
+    a, z = datetime(2027, 1, 11), datetime(2027, 1, 12)
+    with dbm.session_scope() as db:
+        c = db.scalars(select(M.Client).where(M.Client.code == "LAKE")).one()
+        mine = {k.id for k in db.scalars(select(M.Sku).where(M.Sku.client_id == c.id))}
+        d = db.scalars(select(M.ClientDay).where(M.ClientDay.client_id == c.id, M.ClientDay.day == a.date())).one()
+        tx = [t for t in db.scalars(select(M.Txn).where(M.Txn.ts >= a, M.Txn.ts < z)) if t.sku_id in mine]
+        assert d.qty["case"] == -sum(t.qty for t in tx if t.kind == "pick" and t.to == "Pallet")
+        assert d.qty["pallet_out"] == sum(t.kind == "pick" and t.to == "Stage" for t in tx)
+        assert d.qty.get("in_pallet", 0) == sum(t.kind == "receive" for t in tx)
+        lines = {l.order_id for l in db.scalars(select(M.OrderLine).join(M.Order, M.Order.id == M.OrderLine.order_id).where(M.Order.status == "shipped", M.Order.shipped_at < z, M.OrderLine.picked > 0)) if l.sku_id in mine}
+        assert d.qty["order"] == len(lines) and 0 < d.labor < 1000 and 50 < d.qty["store_chilled"] < 200
+        # labor given to clients is never more than all labor
+        from app.reports import day_numbers
+
+        every = list(db.scalars(select(M.ClientDay).where(M.ClientDay.day == a.date())))
+        assert len(every) == 3 and sum(x.labor for x in every) < day_numbers(db, a, z)["labor_cost"]
+    page = ok(client.get(f"/api/billing/{c.id}"))
+    assert page["month"]["total"] > 0 and page["days"][-1]["day"] == "2027-01-11"
+
+
+def test_clients_and_their_products(client):
+    new = ok(client.post("/api/clients", json={"name": "Bright Beauty", "rates": {"store_shelf": 6, "minimum": 310}, "tax_pct": 10, "state": "Massachusetts"}))
+    assert client.post("/api/clients", json={"name": "bright beauty"}).status_code == 400
+    assert client.post("/api/clients", json={"name": "Other", "rates": {"store_shelf": -1}}).status_code == 400
+    found = ok(client.get(f"/api/clients/{new['id']}/products?q=health"))
+    assert found["ids"] and ok(client.post(f"/api/clients/{new['id']}/products", json={"sku_ids": found["ids"]}))["changed"] == len(found["ids"])
+    assert ok(client.get(f"/api/stock?client={new['id']}"))["total"] == len(found["ids"])
+    sid = found["ids"][0]
+    assert ok(client.get(f"/api/skus/{sid}"))["client"] == "Bright Beauty"
+    ok(client.patch(f"/api/skus/{sid}", json={"client": ""}))
+    assert ok(client.get(f"/api/skus/{sid}"))["client"] == ""
+    assert client.patch(f"/api/skus/{sid}", json={"client": "Nobody"}).status_code == 400
+    page = ok(client.get(f"/api/billing/{new['id']}"))["month"]  # the first day: a 31st of the minimum, raised from less, plus tax
+    assert page["subtotal"] == 10 and page["tax"] == 1 and page["lines"][-1]["key"] == "minimum"
+    assert client.patch(f"/api/clients/{new['id']}", json={"active": False}).status_code == 409  # goods are still here
+    ok(client.post(f"/api/clients/{new['id']}/products", json={"sku_ids": found["ids"], "remove": True}))
+    ok(client.patch(f"/api/clients/{new['id']}", json={"active": False}))
+    assert new["id"] not in [c["id"] for c in ok(client.get("/api/clients"))]
+    r = ok(client.post("/api/data/records?what=products&save=true&filename=p.csv", content=b"Product code,Name,Client\nN-1,New thing,Pawprint Pet Foods\n"))
+    assert r["saved"], r
+    r = ok(client.post("/api/data/records?what=products&save=true&filename=p.csv", content=b"Product code,Name,Client\nN-2,New thing,Nobody\n"))
+    assert not r["ok"] and "Nobody" in r["errors"][0]["message"]
+
+
+def test_clients_in_an_upload(client):
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    p, o, c = wb.active, wb.create_sheet("Orders"), wb.create_sheet("Storage clients")
+    p.title = "Products"
+    for r in (["Product code", "Name", "Picked by", "Units on a pallet", "Client"], ["A", "Soap", "case", 40, "BB"], ["B", "Rope", "case", 40, "Cord Co"], ["C", "Tape", "case", 40, None]):
+        p.append(r)
+    for r in (["Order number", "Customer", "Product code", "Quantity", "Ordered at"], ["1", "Ann", "A", 4, "2027-01-11"], ["1", "Ann", "B", 2, "2027-01-11"], ["2", "Bob", "C", 3, "2027-01-11"]):
+        o.append(r)
+    for r in (["Client code", "Name", "Pallet storage", "Order shipped", "Case picked"], ["BB", "Bright Beauty", 31, 5, 1]):
+        c.append(r)
+    f = io.BytesIO()
+    wb.save(f)
+    r = ok(client.post("/api/data/upload?filename=x.xlsx", content=f.getvalue()))
+    assert r["loaded"] and any("no prices" in n for n in r["notes"]), r
+    ok(client.post("/api/sim/step", json={"minutes": 1090}))
+    b = {x["name"]: x for x in ok(client.get("/api/billing"))["clients"]}
+    assert set(b) == {"Bright Beauty", "Cord Co"} and not b["Cord Co"]["priced"]
+    v = ok(client.post("/api/invoices", json={"start": "2027-01-11", "end": "2027-01-11"}))["invoices"]
+    assert len(v) == 1  # no prices, no invoice
+    got = {l["key"]: l for l in ok(client.get(f"/api/invoices/{v[0]['id']}"))["lines"]}
+    assert got["order"]["qty"] == 1 and got["case"]["qty"] == 4 and got["store_pallet"]["amount"] in (1, 2, 3)  # a dollar a day for each pallet location
+    ok(client.post("/api/clients", json={"name": "Added later", "rates": {"order": 1}}))
+    ok(client.post("/api/sim/reset", json={}))
+    assert {x["name"] for x in ok(client.get("/api/clients"))} == {"Bright Beauty", "Cord Co", "Added later"}
+
+
+def test_billing_minimum_is_per_month():
+    """A busy month does not make up for a quiet one, even when both go on one invoice."""
+    from datetime import date
+    from types import SimpleNamespace as N
+
+    from app.billing import month_days, total
+
+    prices = {"order": 1.0, "minimum": 100.0}
+    days = [N(day=date(2026, m, d), qty={"order": 10 if m == 11 else 1}, prices=prices) for m in (11, 12) for d in range(1, month_days(date(2026, m, 1)) + 1)]
+    assert total(days, [])["total"] == 300 + 100
+    assert total(days[30:], [])["total"] == 100
+    assert total(days[:30], [])["total"] == 300

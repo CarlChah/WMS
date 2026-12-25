@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
-import { KIND_LABEL, api, fmtT, num } from "@/lib/api";
+import { KIND_LABEL, api, fmtT, money, num } from "@/lib/api";
+import { MONTHLY, dayText, period, price, quantity } from "@/components/billing";
 import { code128 } from "@/lib/barcode";
 import "./print.css";
 
-type What = "work" | "slips" | "labels" | "locations";
-const TITLE: Record<What, string> = { work: "Work sheets", slips: "Packing slips", labels: "Shipping labels", locations: "Location labels" };
-const PAPER: Record<What, [string, string]> = { work: ["letter", "Letter paper"], slips: ["letter", "Letter paper"], labels: ["4in 6in", "4 x 6 inch labels"], locations: ["letter", "Letter sheets of ten 4 x 2 inch labels"] };
+type What = "invoices" | "work" | "slips" | "labels" | "locations";
+const TITLE: Record<What, string> = { invoices: "Invoice", work: "Work sheets", slips: "Packing slips", labels: "Shipping labels", locations: "Location labels" };
+const PAPER: Record<What, [string, string]> = { invoices: ["letter", "Letter paper"], work: ["letter", "Letter paper"], slips: ["letter", "Letter paper"], labels: ["4in 6in", "4 x 6 inch labels"], locations: ["letter", "Letter sheets of ten 4 x 2 inch labels"] };
 
 function Bars({ code, h = 46, text = true }: { code: string; h?: number; text?: boolean }) {
   let x = 10; // the quiet zone a scanner needs
@@ -98,6 +99,31 @@ const Spot = ({ l }: { l: any }) => (
   <div className="spot"><b>{l.code}</b><Bars code={l.code} h={62} text={false} /><span>{{ case: "Case picking", each: "Piece picking", reserve: "Reserve" }[l.kind as string] || l.kind}{l.zone === "chilled" && ", chilled"}{l.hazmat && ", hazardous goods"}</span></div>
 );
 
+function Invoice({ v, site }: { v: any; site: string }) {
+  const b = v.bill_to;
+  return (
+    <section className="sheet">
+      <header><div><h1>Invoice</h1><p>From {site}</p></div><div className="r" style={{ paddingRight: 0 }}><b style={{ font: "600 22px/1.2 var(--mono)" }}>{v.number}</b><p>{dayText(v.made)} {v.made.slice(0, 4)}</p></div></header>
+      {v.status === "draft" && <p className="draft">Draft. Amounts can still change.</p>}
+      {v.status === "void" && <p className="draft">Void. Nothing is to be paid.</p>}
+      <dl>
+        <div><dt>Bill to</dt><dd>{b.name}{b.contact && <><br />{b.contact}</>}{b.address.map((x: string) => <span key={x}><br />{x}</span>)}</dd></div>
+        <div><dt>For</dt><dd>{period(v.start, v.end)}</dd></div>
+        <div><dt>Due</dt><dd>{dayText(v.due)} {v.due.slice(0, 4)}</dd></div>
+        <div><dt>Total</dt><dd>{money(v.total, 2)}</dd></div>
+      </dl>
+      <table>
+        <thead><tr><th>Service</th><th className="r">Quantity</th><th>Unit</th><th className="r">Price</th><th className="r">Amount</th></tr></thead>
+        <tbody>{v.lines.map((l: any, i: number) => <tr key={i}><td>{l.label}{l.note && <div style={{ fontSize: 11, color: "#444" }}>{l.key === "extra" ? dayText(l.note) : l.note}</div>}</td><td className="r">{quantity(l.qty)}</td><td>{l.unit}{MONTHLY.has(l.key) && l.unit !== "month" && "-months"}</td><td className="r">{price(l.price)}</td><td className="r">{money(l.amount, 2)}</td></tr>)}
+          {v.tax > 0 && <><tr><td colSpan={4}>Subtotal</td><td className="r">{money(v.subtotal, 2)}</td></tr><tr><td colSpan={4}>Sales tax, {b.tax_pct}%</td><td className="r">{money(v.tax, 2)}</td></tr></>}
+          <tr><td colSpan={4}><b>Total</b></td><td className="r"><b>{money(v.total, 2)}</b></td></tr></tbody>
+      </table>
+      {v.status === "paid" && <p className="big">Paid on {dayText(v.paid_on)}. Thank you.</p>}
+      <footer><span>{site}</span><span>Storage is counted every midnight: a pallet that stays a whole month is one pallet-month.</span></footer>
+    </section>
+  );
+}
+
 /** Opens in its own tab: shows exactly what goes on paper, then the browser prints it. */
 export default function Print() {
   const [what, setWhat] = useState<What>("work");
@@ -122,6 +148,7 @@ export default function Print() {
         <div><b>{TITLE[what]}</b><span>{error || (!data ? "Loading" : n ? `${num(n)} to print. ${PAPER[what][1]}, at 100% size.` : what === "labels" ? "No labels yet. An order gets its labels when it is packed." : what === "work" ? "No work is released right now." : "Nothing matches.")}{n > 0 && data.waiting > 0 && ` ${data.waiting} orders are not packed yet and have none.`}{data?.more && " Only the first 1,000 are shown."}</span></div>
         <button className="btn primary" disabled={!n} onClick={() => window.print()}>Print</button>
       </div>
+      {n > 0 && what === "invoices" && data.items.map((v: any) => <Invoice key={v.id} v={v} site={data.site} />)}
       {n > 0 && what === "work" && data.items.map((t: any) => <Work key={t.id} t={t} site={data.site} />)}
       {n > 0 && what === "slips" && data.items.map((o: any) => <Slip key={o.id} o={o} site={data.site} />)}
       {n > 0 && what === "labels" && data.items.map((o: any) => <Label key={o.code} o={o} site={data.site} />)}
