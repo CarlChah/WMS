@@ -220,10 +220,30 @@ def release_board(db: Session = Depends(dbm.get_db)):
         ends_ = [t.end or t.plan_end for t in ts if t.end or t.plan_end]
         out.append({"id": d.id, "route": d.route, "carrier": d.carrier, "kind": d.kind, "leaves": iso(d.leaves), "cutoff": iso(d.leaves - timedelta(minutes=35 if d.kind == "parcel" else w.cfg.load_min)), "orders": len(os), "lines": len(ln),
                     "picked": round(100 * sum(l.picked for l in ln) / need), "firm": round(100 * sum(max(0, l.firm - l.picked) for l in ln) / need), "short": round(100 * sum(l.short for l in ln) / need, 1),
-                    "ready": sum(o.status in ("packed", "loaded") for o in os), "late": sum(1 for o in os if o.eta and o.eta > o.due and o.status in ("open", "working")), "trips": sum(t.kind != "pallet" for t in ts), "pallets": sum(t.kind == "pallet" for t in ts),
+                    "ready": sum(o.status in ("packed", "loaded") for o in os), "late": sum(1 for o in os if o.eta and o.eta > o.due and o.status in ("open", "working")), "waiting": sum(t.status == "planned" for t in ts), "trips": sum(t.kind != "pallet" for t in ts), "pallets": sum(t.kind == "pallet" for t in ts),
                     "start": iso(min(starts)) if starts else None, "finish": iso(max(ends_)) if ends_ else None, "slack_min": round((d.leaves - max(o.eta for o in os if o.eta)).total_seconds() / 60) if any(o.eta for o in os) else None})
     nxt = [task_row(t, {x.id: x.name for x in w.workers.values()}) for t in sorted((t for t in w.tasks.values() if t.status == "planned" and t.kind != "pack" and t.plan_start), key=lambda t: (t.plan_start, t.id))[:40]]
     return {"now": iso(w.now), "trucks": out, "next": nxt, "release": w.cfg.release, "ahead_min": w.cfg.ahead_min}
+
+
+@router.post("/api/release")
+def release_now(body: dict = Body(...)):
+    """Hand picking to the floor now instead of at the planner's time: ``{departure_id}`` or ``{order_ids}``. Trips stay as planned."""
+    with change() as w:
+        ids = {int(i) for i in body.get("order_ids") or [] if str(i).isdigit()}
+        if did := body.get("departure_id"):
+            ids |= {o.id for o in w.orders.values() if o.departure_id == int(did)}
+        if not ids:
+            bad("Choose orders or a truck.")
+        mine = [t for t in w.tasks.values() if t.kind in ("case", "each", "pallet") and ids & set(t.data.get("orders", ()))]
+        todo = sorted((t for t in mine if t.status == "planned"), key=lambda t: (t.plan_start or w.now, t.id))
+        if not todo:
+            bad("Their picking is on the floor already." if mine else "There is nothing to pick for these orders right now. They are picked, wait for stock, or leave too far ahead to be planned.", 409)
+        for t in todo:
+            planner.make_firm(w, t)
+        n = len({i for t in todo for i in t.data["orders"]})
+        w.log("release", f"{len(todo)} trip{'s' if len(todo) != 1 else ''} with {n} order{'s' if n != 1 else ''} released by hand.", "", None, who())
+        return {"trips": len(todo), "orders": n, "extra": n - len(ids & {i for t in todo for i in t.data["orders"]})}
 
 
 # ----------------------------------------------------------------------------- receiving

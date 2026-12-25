@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import NewOrder from "@/components/NewOrder";
 import OrderFile from "@/components/OrderFile";
 import { useDetail } from "@/components/detailctx";
-import { Chip, Head, Loading, Risk, useLiveApi } from "@/components/ui";
+import { Chip, Head, Loading, Risk, useAct, useLiveApi } from "@/components/ui";
 import { CHANNEL, PRIORITY, download, fmtT, num } from "@/lib/api";
 import { useLive } from "@/lib/live";
 
@@ -17,12 +17,15 @@ export default function Orders() {
   const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
   const [filing, setFiling] = useState(false);
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const { run, busy } = useAct();
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get("q")) setF((x) => ({ ...x, q: p.get("q")!, status: "all" }));
     if (p.get("new")) setAdding(true);
   }, []);
-  const set = (k: keyof typeof f, v: string) => { setF({ ...f, [k]: v }); setPage(0); };
+  const set = (k: keyof typeof f, v: string) => { setF({ ...f, [k]: v }); setPage(0); setSel(new Set()); };
+  const toggle = (id: number) => { const s = new Set(sel); if (!s.delete(id)) s.add(id); setSel(s); };
   const qs = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
   const { data, error } = useLiveApi<any>(`/api/orders?${qs}&limit=${PAGE}&offset=${page * PAGE}`);
   const c = data?.counts || {};
@@ -42,10 +45,11 @@ export default function Orders() {
       <div className="panel"><div className="scroll">
         {!data ? <Loading error={error} what="orders" /> :
           <table>
-            <thead><tr><th>Order</th><th>Customer</th><th>Leaves</th><th>Ready</th><th className="num">Lines</th><th className="num">Units</th><th>Status</th><th>On time</th></tr></thead>
+            <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label="Choose all on this page" checked={data.orders.length > 0 && data.orders.every((o: any) => sel.has(o.id))} onChange={(e) => setSel(e.target.checked ? new Set(data.orders.map((o: any) => o.id)) : new Set())} /></th><th>Order</th><th>Customer</th><th>Leaves</th><th>Ready</th><th className="num">Lines</th><th className="num">Units</th><th>Status</th><th>On time</th></tr></thead>
             <tbody>
               {data.orders.map((o: any) => (
-                <tr key={o.id} className="click" onClick={() => open("order", o.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && open("order", o.id)}>
+                <tr key={o.id} className="click" onClick={() => open("order", o.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open("order", o.id)}>
+                  <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Choose ${o.number}`} checked={sel.has(o.id)} onChange={() => toggle(o.id)} /></td>
                   <td className="mono nowrap">{o.number}{o.priority === 3 && <div className="tiny" style={{ color: "var(--warn2)" }}>{PRIORITY[3]}</div>}</td>
                   <td>{o.customer}{o.ship_to && o.ship_to !== o.customer && <div className="muted tiny">{o.ship_to}</div>}</td>
                   <td className="nowrap"><span className="mono">{fmtT(o.due)}</span><div className="muted tiny">{o.route}</div></td>
@@ -54,12 +58,17 @@ export default function Orders() {
                   <td><Chip s={o.status} /></td>
                   <td className="nowrap">{o.status === "cancelled" ? "" : <Risk risk={o.status === "shipped" ? (o.missed ? "missed" : "ok") : o.risk} />}{o.short && <> <Risk risk="short" /></>}</td>
                 </tr>))}
-              {!data.orders.length && <tr><td colSpan={8} className="empty">No orders match. {f.q || f.channel || f.route || f.risk ? "Clear a filter to see more." : "New ones show up here by themselves."}</td></tr>}
+              {!data.orders.length && <tr><td colSpan={9} className="empty">No orders match. {f.q || f.channel || f.route || f.risk ? "Clear a filter to see more." : "New ones show up here by themselves."}</td></tr>}
             </tbody>
           </table>}
       </div>
         {data && data.total > PAGE && <div className="row pb"><button className="btn sm" disabled={!page} onClick={() => setPage(page - 1)}>Earlier</button><span className="small muted">{num(page * PAGE + 1)} to {num(Math.min(data.total, (page + 1) * PAGE))} of {num(data.total)}</span><button className="btn sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>Later</button></div>}
       </div>
+      {sel.size > 0 && <div className="savebar wrap"><span>{num(sel.size)} order{sel.size === 1 ? "" : "s"}</span>
+        <button className="btn sm primary" disabled={busy} onClick={async () => { if (await run("/api/release", { order_ids: [...sel] }, (r) => `${num(r.trips)} trip${r.trips === 1 ? "" : "s"} released${r.extra ? `, with ${num(r.extra)} more order${r.extra === 1 ? "" : "s"} that share them` : ""}.`)) setSel(new Set()); }}>Release to the floor now</button>
+        <a className="btn sm" href={`/print?what=slips&ids=${[...sel].join(",")}`} target="_blank" rel="noreferrer">Packing slips</a>
+        <a className="btn sm" href={`/print?what=labels&ids=${[...sel].join(",")}`} target="_blank" rel="noreferrer">Labels</a>
+        <button className="btn sm" onClick={() => setSel(new Set())}>Clear</button></div>}
       {adding && <NewOrder onClose={() => setAdding(false)} />}
       {filing && <OrderFile onClose={() => setFiling(false)} />}
     </div>

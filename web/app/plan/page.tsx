@@ -61,6 +61,8 @@ function Schedule() {
 function When() {
   const { data, error } = useLiveApi<any>("/api/release", 6000);
   const { open } = useDetail();
+  const { run, busy } = useAct();
+  const go = (t: any) => run("/api/release", { departure_id: t.id }, (r) => `${num(r.trips)} trip${r.trips === 1 ? "" : "s"} released. Free people start now.`);
   if (!data) return <Loading error={error} what="the release plan" />;
   return (
     <div className="grid">
@@ -68,16 +70,17 @@ function When() {
         ? <>Work is <Term t="Order streaming">streamed</Term>: a trip is handed out about {data.ahead_min} minutes before somebody can start it. Until then the planner keeps improving it, so an order that comes in at ten can still join the ten-fifteen trip.</>
         : <>Work is released in <Term t="Wave">waves</Term>. A trip in a wave that is already on the floor does not change any more. Streaming lets late orders join more trips.</>} Change this under Rules and standards.</div>
       <Panel title="When picking has to be done, truck by truck" tight>
-        <table><thead><tr><th>Truck</th><th>Leaves</th><th><Term t="Cut-off">Cut-off</Term></th><th>Picked</th><th className="num">Trips left</th><th>Picking runs</th><th>To spare</th></tr></thead>
+        <table><thead><tr><th>Truck</th><th>Leaves</th><th><Term t="Cut-off">Cut-off</Term></th><th>Picked</th><th className="num">Trips left</th><th>Picking runs</th><th>To spare</th><th /></tr></thead>
           <tbody>{data.trucks.map((t: any) => (
             <tr key={t.id} className="click" onClick={() => open("departure", t.id)}>
-              <td><b>{t.route}</b><div className="muted tiny">{t.orders} orders, {num(t.lines)} lines</div></td><td className="mono nowrap">{fmtT(t.leaves)}</td><td className="mono nowrap">{fmtT(t.cutoff, "time")}</td>
+              <td><b>{t.route}</b><div className="muted tiny">{t.orders} order{t.orders === 1 ? "" : "s"}, {num(t.lines)} lines</div></td><td className="mono nowrap">{fmtT(t.leaves)}</td><td className="mono nowrap">{fmtT(t.cutoff, "time")}</td>
               <td style={{ minWidth: 130 }}><Meter pct={t.picked} tone={t.late ? "bad" : ""} /><div className="muted tiny" style={{ marginTop: 3 }}>{t.picked}%{t.firm > 0 && `, ${t.firm}% handed out`}</div></td>
               <td className="num">{t.trips || ""}</td>
               <td className="mono nowrap">{t.start ? `${fmtT(t.start, "time")} to ${fmtT(t.finish, "time")}` : t.picked >= 100 ? "done" : "not planned yet"}</td>
-              <td className="nowrap">{t.late > 0 ? <Chip label={`${t.late} late`} tone="bad" /> : t.short > 0 ? <Chip label={`${num(t.short)} short`} tone="warn" /> : t.slack_min != null ? <span className="mono">{span(t.slack_min)}</span> : ""}</td>
+              <td className="nowrap">{t.late > 0 ? <Chip label={`${t.late} late`} tone="bad" /> : t.short > 0 ? <Chip label={`${t.short < 1 ? "under 1" : num(t.short)}% out of stock`} tone="warn" /> : t.slack_min != null ? <span className="mono">{span(t.slack_min)}</span> : ""}</td>
+              <td className="right">{t.waiting > 0 && <button className="btn sm" disabled={busy} title="Hand out all its picking now, without waiting for the best moment" onClick={(e) => { e.stopPropagation(); go(t); }}>Release now</button>}</td>
             </tr>))}
-            {!data.trucks.length && <tr><td colSpan={7} className="empty">No truck has orders waiting.</td></tr>}</tbody></table>
+            {!data.trucks.length && <tr><td colSpan={8} className="empty">No truck has orders waiting.</td></tr>}</tbody></table>
       </Panel>
       <Panel title="Next trips to hand out" tight>
         <table><thead><tr><th>Trip</th><th>Starts</th><th>Person</th><th>Why together</th></tr></thead><tbody>{data.next.map((t: any) => (

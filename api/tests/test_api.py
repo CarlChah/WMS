@@ -485,3 +485,14 @@ def test_a_day_adds_up(client):
         after = stock(db)
         off = {k: (before[k] + moved[k], after[k]) for k in before | moved | after if before[k] + moved[k] != after[k]}
         assert not off
+
+
+def test_a_truck_is_released_by_hand(client):
+    step(client, 30)
+    truck = next(t for t in ok(client.get("/api/release"))["trucks"] if t["waiting"])
+    r = ok(client.post("/api/release", json={"departure_id": truck["id"]}))
+    assert r["trips"] == truck["waiting"]
+    assert next(t for t in ok(client.get("/api/release"))["trucks"] if t["id"] == truck["id"])["waiting"] == 0
+    assert client.post("/api/release", json={"departure_id": truck["id"]}).status_code == 409
+    assert client.post("/api/release", json={}).status_code == 400
+    step(client, 120)

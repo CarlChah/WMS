@@ -359,3 +359,4 @@ label.switchrow:hover{background:hsla(0,0%,100%,.05)}
   .panel td.num,.panel td.mono,.panel td.nowrap,.panel td.right,.panel td.empty,.panel td:has(>input[type=checkbox]),.panel td:empty{min-width:0}
   .panel td.mono{white-space:nowrap}
 }
+body:has(.savebar) .toasts,body:has(.savebar) .toast{bottom:88px}
