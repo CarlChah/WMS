@@ -1,0 +1,36 @@
+name: Mac
+# start.sh on a real Mac: from nothing to a running app, then stopped and started again.
+on:
+  push:
+    paths: [start.sh, api/requirements.txt, web/package-lock.json, .github/workflows/mac.yml]
+permissions:
+  contents: read
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start, use, stop and start again
+        env:
+          WMS_BRANCH: ${{ github.ref_name }}
+        run: |
+          for round in first second; do
+            env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin WMS_BRANCH="$WMS_BRANCH" /bin/bash < start.sh > start.log 2>&1 &
+            pid=$!
+            until grep -q "is running" start.log; do
+              kill -0 $pid || { cat start.log; exit 1; }
+              sleep 2
+            done
+            cat start.log
+            curl -fsS http://localhost:3000/signin | grep -q "Gehirn WMS"
+            curl -fsS -X POST http://localhost:8000/api/auth/guest | grep -q token
+            kill $pid
+            wait $pid || true
+            sleep 2
+            if curl -fs -m 3 http://localhost:8000/api/health; then echo "still running after stop"; exit 1; fi
+          done

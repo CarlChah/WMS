@@ -42,6 +42,15 @@ It comes with a sample company, **Bayline Supply**, on made-up data, so everythi
 
 ## Run it
 
+On a Mac, with nothing installed first, paste this in Terminal (it is in Applications, Utilities):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CarlChah/WMS/main/start.sh | bash
+```
+
+It sets everything up in one folder, `~/Gehirn-WMS`, and opens the app. The same line starts it again later, brings it up
+to date and keeps your data. Press Control and C in that window to stop it. Deleting the folder removes everything.
+
 With Docker:
 
 ```bash
