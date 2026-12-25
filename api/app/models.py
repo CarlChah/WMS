@@ -303,6 +303,8 @@ class Order(Owned, Base):
     source: Mapped[str] = _s(10, "sample")  # sample | manual | upload | link
     ref: Mapped[str] = _s(60)
     note: Mapped[str] = _s(300)
+    tms_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the shipment booked for it in the TMS
+    tms_ref: Mapped[str] = _s(40)
 
 
 class OrderLine(Owned, Base):

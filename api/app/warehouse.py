@@ -77,7 +77,7 @@ def load(db: Session, ds: dict) -> M.Company:
     co = S.company(db)
     start = _dt(ds["start"])
     co.name = ds["company"]
-    co.settings = {"source": ds.get("source", "sample"), "layout": ds["layout"], "routes": ds["routes"], "pop": {}}
+    co.settings = {"source": ds.get("source", "sample"), "layout": ds["layout"], "routes": ds["routes"], "pop": {}, **({"tms": co.settings["tms"]} if (co.settings or {}).get("tms") else {})}
     st = M.SimState(now=start, start=start, seed=int(ds.get("seed") or 7), settings=dict(ds.get("settings") or {}), counters={}, speed=60.0, dirty="First plan of the day")
     db.add(st)
     r = random.Random(st.seed)

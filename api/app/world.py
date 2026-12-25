@@ -26,13 +26,17 @@ OPEN = ("open", "working", "packed", "loaded")  # orders that are not gone yet
 LIVE = ("planned", "released", "active")
 
 _static: dict[int, tuple] = {}
+derived: dict[tuple, object] = {}  # answers worked out from products and locations, by (company, what)
 
 
 def forget(company_id: int | None = None) -> None:
     if company_id is None:
         _static.clear()
+        derived.clear()
     else:
         _static.pop(company_id, None)
+        for k in [k for k in derived if k[0] == company_id]:
+            derived.pop(k, None)
 
 
 _SKU_COLS = [c for c in M.Sku.__table__.columns if c.name != "company_id"]

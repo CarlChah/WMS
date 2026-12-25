@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import random
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, func, select
@@ -55,6 +56,7 @@ class Ops:
         return ds[0] if ds else None
 
     def open_order(self, w: World, o: M.Order) -> None:
+        w.db.flush()
         o.status = "open"
         dep = w.departures.get(o.departure_id)
         if dep is None or dep.leaves <= w.now:
@@ -97,7 +99,11 @@ class Ops:
             if s.abc != cls[s.id]:
                 s.abc = cls[s.id]
         co = S.company(db)
-        if (co.settings or {}).get("source") == "sample" and (st.settings or {}).get("sample_feed", True):
+        own = (co.settings or {}).get("source") != "sample"
+        if own and not first and (st.settings or {}).get("sample_feed", False):
+            self.like_before(db, st, day)
+            self.buy(db, st, day + timedelta(days=1), skus)
+        elif not own and (st.settings or {}).get("sample_feed", True):
             pop = {int(k): v for k, v in co.settings.get("pop", {}).items()}
             custs = list(db.scalars(select(M.Customer).order_by(M.Customer.id)))
             for o in seed.day_orders(st.seed, day, skus, pop, custs):
@@ -110,6 +116,23 @@ class Ops:
         flag_modified(st, "counters")
         forget(st.company_id)
         db.flush()
+
+    def like_before(self, db: Session, st: M.SimState, day: date) -> None:
+        """For a company's own data: a day of made-up orders that look like the uploaded ones."""
+        row = db.scalars(select(M.StoredDataset).order_by(M.StoredDataset.id.desc())).first()
+        old = (row.payload or {}).get("orders") if row else None
+        if not old:
+            return
+        r = random.Random(f"{st.seed}-{day.isoformat()}")
+        n = max(1, round(len(old) / max(1, len({o["created"][:10] for o in old}))))
+        custs, skus = {c.code: c for c in db.scalars(select(M.Customer))}, {s.code: s for s in db.scalars(select(M.Sku))}
+        for o in r.choices(old, k=n):
+            t = datetime.fromisoformat(o["created"])
+            at = datetime(day.year, day.month, day.day, t.hour, t.minute) + timedelta(minutes=r.randint(-20, 20))
+            c = custs.get(o["customer"])
+            lines = [(skus[k], max(1, round(q * r.uniform(0.6, 1.4)))) for k, q in o["lines"] if k in skus]
+            if c and lines and at > st.now:
+                self.add_order(db, c, lines, at, ship_to=o.get("ship_to") or "", source="sample")
 
     def buy(self, db: Session, st: M.SimState, day: date, skus: list, extra: int = 0) -> None:
         """Order from suppliers what will run low, to arrive on ``day``."""

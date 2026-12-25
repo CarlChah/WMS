@@ -1,0 +1,227 @@
+"""The API end to end, on a private copy of the sample warehouse."""
+import io
+from datetime import datetime, timedelta
+
+import pytest
+
+
+def step(c, minutes):
+    r = c.post("/api/sim/step", json={"minutes": minutes})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def ok(r, code=200):
+    assert r.status_code == code, r.text
+    return r.json()
+
+
+def pick_products(c, n=3, kind="each"):
+    return [s for s in ok(c.get("/api/skus?limit=400")) if s["kind"] == kind and s["on_hand"] > 200][:n]
+
+
+def test_sign_in_is_needed(anon):
+    assert anon.get("/api/meta").status_code == 401
+    assert anon.get("/api/health").json() == {"ok": True}
+
+
+def test_companies_are_apart(anon):
+    a = anon.post("/api/auth/signup", json={"email": "a@example.com", "password": "long enough 1", "name": "A", "company": "A Co"}).json()
+    b = anon.post("/api/auth/signup", json={"email": "b@example.com", "password": "long enough 2", "name": "B", "company": "B Co"}).json()
+    ha, hb = ({"Authorization": "Bearer " + x["token"]} for x in (a, b))
+    oid = anon.get("/api/orders", headers=ha).json()["orders"]
+    anon.post("/api/sim/step", json={"minutes": 5}, headers=ha)
+    mine = anon.get("/api/orders", headers=ha).json()["orders"]
+    assert mine and anon.get(f"/api/orders/{mine[0]['id']}", headers=hb).status_code == 404
+    assert anon.get("/api/live", headers=hb).json()["sim"]["now"] != anon.get("/api/live", headers=ha).json()["sim"]["now"] or not oid
+
+
+def test_every_screen_answers(client):
+    step(client, 90)
+    for p in ("/api/meta", "/api/map", "/api/live", "/api/tower", "/api/settings", "/api/events", "/api/plans", "/api/schedule", "/api/orders", "/api/orders?status=all&q=WEB", "/api/tasks", "/api/tasks?status=done", "/api/picking", "/api/release", "/api/inbound",
+              "/api/shipping", "/api/stock", "/api/stock?flag=reorder", "/api/skus?q=water", "/api/locations?empty=true", "/api/counts", "/api/reorder", "/api/slotting", "/api/labor", "/api/labor?day=2", "/api/labor/performance", "/api/reports", "/api/keys", "/api/tms", "/api/data", "/api/data/format",
+              "/api/team", "/api/glossary"):
+        ok(client.get(p))
+    d = ok(client.get("/api/shipping"))["departures"]
+    ok(client.get(f"/api/departures/{d[0]['id']}"))
+    t = ok(client.get("/api/tasks"))["tasks"]
+    ok(client.get(f"/api/tasks/{t[0]['id']}"))
+    i = ok(client.get("/api/inbound"))["trucks"]
+    ok(client.get(f"/api/inbound/{i[0]['id']}"))
+    ok(client.get(f"/api/skus/{pick_products(client)[0]['id']}"))
+    for x in ("orders", "tasks", "stock", "history"):
+        assert client.get(f"/api/data/export/{x}.csv").status_code == 200
+
+
+def test_a_new_order_is_planned_with_the_others(client):
+    step(client, 20)
+    sk = pick_products(client)
+    cust = next(c for c in ok(client.get("/api/meta"))["customers"] if c["channel"] == "online")
+    body = {"customer_id": cust["id"], "lines": [{"sku_id": s["id"], "qty": 2} for s in sk]}
+    n = ok(client.get("/api/orders"))["total"]
+    pv = ok(client.post("/api/orders/preview", json=body))
+    assert pv["eta"] and pv["on_time"] and pv["tasks"]
+    assert ok(client.get("/api/orders"))["total"] == n  # looking changes nothing
+    got = ok(client.post("/api/orders", json=body))
+    assert ok(client.get("/api/orders"))["total"] == n + 1
+    assert got["extra_ft"] <= got["alone_ft"]  # joining others never walks further than a trip of its own
+    o = ok(client.get(f"/api/orders/{got['id']}"))
+    assert o["tasks"] and o["eta"]
+    step(client, 300)
+    assert ok(client.get(f"/api/orders/{got['id']}"))["status"] in ("packed", "shipped")
+
+
+def test_order_actions(client):
+    step(client, 5)
+    os = [o for o in ok(client.get("/api/orders?limit=300"))["orders"] if o["status"] == "open"]
+    a, b = os[-1], os[-2]
+    ok(client.post(f"/api/orders/{a['id']}/hold"))
+    assert ok(client.get(f"/api/orders/{a['id']}"))["status"] == "hold"
+    ok(client.post(f"/api/orders/{a['id']}/resume"))
+    ok(client.post(f"/api/orders/{a['id']}/rush"))
+    assert ok(client.get(f"/api/orders/{a['id']}"))["priority"] == 3
+    ok(client.post(f"/api/orders/{b['id']}/cancel"))
+    assert ok(client.get(f"/api/orders/{b['id']}"))["status"] == "cancelled"
+    assert client.post(f"/api/orders/{b['id']}/cancel").status_code == 404
+    assert client.post("/api/orders/preview", json={"customer_id": 1, "lines": []}).status_code == 400
+    step(client, 240)
+
+
+def test_tasks_people_and_trucks(client):
+    step(client, 30)
+    ts = ok(client.get("/api/tasks?limit=500"))["tasks"]
+    t = next(t for t in ts if t["status"] in ("planned", "released") and t["kind"] in ("case", "each"))
+    able = ok(client.get(f"/api/tasks/{t['id']}"))["able"]
+    ok(client.post(f"/api/tasks/{t['id']}/assign", json={"worker_id": able[0]["id"]}))
+    assert ok(client.get(f"/api/tasks/{t['id']}"))["fixed"]
+    ps = ok(client.get("/api/labor"))["people"]
+    ok(client.post(f"/api/workers/{ps[5]['id']}/out"))
+    ok(client.post(f"/api/workers/{ps[6]['id']}/overtime", json={"minutes": 60}))
+    ok(client.post(f"/api/workers/{ps[5]['id']}/back"))
+    n = ok(client.post("/api/workers", json={"name": "Temp One", "skills": ["each", "pack"], "shift_start": 360, "shift_end": 900, "temp": True}))
+    ok(client.patch(f"/api/workers/{n['id']}", json={"skills": ["pack"]}))
+    ok(client.post(f"/api/workers/{n['id']}/leave"))
+    r = ok(client.post("/api/labor/whatif", json={"day": 1, "out": [ps[5]["id"], ps[6]["id"]], "volume": 140, "extra": [{"skills": ["case"], "start": 8, "end": 12}]}))
+    assert r["after"]["work_h"] > r["before"]["work_h"]
+    d = ok(client.get("/api/shipping"))["departures"][0]
+    ok(client.post(f"/api/departures/{d['id']}/hold", json={"minutes": 20}))
+    assert ok(client.get(f"/api/departures/{d['id']}"))["leaves"] > d["leaves"]
+    step(client, 120)
+
+
+def test_stock_counts_and_slotting(client):
+    step(client, 10)
+    sl = ok(client.get("/api/slotting"))
+    assert sl["moves"] and all(k["hours_after"] <= k["hours_before"] for k in sl["kinds"].values())
+    m = [{"sku_id": x["sku_id"], "to_id": x["to_id"]} for x in sl["moves"][:3]]
+    assert ok(client.post("/api/slotting", json={"moves": m}))["started"] >= 1
+    s = ok(client.get(f"/api/skus/{pick_products(client)[1]['id']}"))
+    row = next(r for r in s["stock"] if r["loc_kind"] == "reserve") if any(r["loc_kind"] == "reserve" for r in s["stock"]) else s["stock"][0]
+    assert client.post(f"/api/stock/{row['id']}/adjust", json={"qty": 5}).status_code == 400  # a reason is needed
+    r = client.post(f"/api/stock/{row['id']}/hold", json={"reason": "Damaged wrap"})
+    assert r.status_code in (200, 409)
+    c = ok(client.get("/api/counts"))["suggested"][:2]
+    assert ok(client.post("/api/counts", json={"loc_ids": [x["loc_id"] for x in c]}))["added"] == 2
+    ro = ok(client.get("/api/reorder"))
+    if ro:
+        ok(client.post("/api/reorder", json={"supplier": ro[0]["supplier"], "items": [{"sku_id": i["id"], "pallets": i["pallets"]} for i in ro[0]["items"]]}))
+    sk = pick_products(client, 1, "case")[0]
+    ok(client.post("/api/inbound", json={"supplier": "Test", "lines": [{"sku_id": sk["id"], "pallets": 2}]}))
+    step(client, 600)
+    moved = ok(client.get(f"/api/skus/{m[0]['sku_id']}"))
+    assert moved["loc"] == sl["moves"][0]["to"]
+
+
+def test_settings(client):
+    r = ok(client.patch("/api/settings", json={"each_orders": 6, "route": "sshape", "standards": {"walk_fps": 3.5}}))
+    assert next(x for x in r["rules"] if x["key"] == "each_orders")["value"] == 6
+    assert next(x for x in r["standards"] if x["key"] == "walk_fps")["value"] == 3.5
+    assert client.patch("/api/settings", json={"each_orders": 900}).status_code == 400
+    assert client.patch("/api/settings", json={"nope": 1}).status_code == 400
+    ok(client.patch("/api/settings", json={"release": "wave", "pick_each": "zone", "pick_case": "auto"}))
+    step(client, 180)
+
+
+def test_the_floor_screen(client):
+    step(client, 5)
+    x = ok(client.get("/api/labor"))["people"][-3]
+    p = ok(client.post("/api/team/preview", json={"worker_id": x["id"]}))
+    h = {"Authorization": "Bearer " + p["token"]}
+    assert client.get("/api/orders", headers=h).status_code == 403
+    me = ok(client.post("/api/floor/signin", json={}, headers=h))
+    for _ in range(4):
+        step(client, 30)
+        me = ok(client.get("/api/floor/me", headers=h))
+        if me["task"]:
+            break
+    assert me["worker"]["manual"]
+    if me["task"]:
+        t = me["task"]
+        if t["kind"] in ("case", "each"):
+            ok(client.post("/api/floor/stop", json={"index": 0, "qty": max(0, t["data"]["stops"][0]["qty"] - 1)}, headers=h))
+        me2 = ok(client.post("/api/floor/done", json={}, headers=h))
+        assert not me2["task"] or me2["task"]["id"] != t["id"]
+    ok(client.post("/api/floor/signout", json={}, headers=h))
+
+
+def test_connections(client):
+    k = ok(client.post("/api/keys", json={"label": "Shop"}))["key"]
+    h = {"Authorization": "Bearer " + k}
+    assert client.get("/api/link/status", headers={"Authorization": "Bearer nope"}).status_code == 401
+    s = pick_products(client, 1)[0]
+    r = ok(client.post("/api/link/orders", json={"ref": "SHOP-1", "customer": "WEB", "lines": [{"sku": s["code"], "qty": 2}]}, headers=h))
+    assert r["ready_at"]
+    assert ok(client.post("/api/link/orders", json={"ref": "SHOP-1", "customer": "WEB", "lines": [{"sku": s["code"], "qty": 2}]}, headers=h))["repeated"]
+    assert ok(client.get("/api/link/orders/SHOP-1", headers=h))["lines"][0]["ordered"] == 2
+    assert ok(client.get("/api/link/stock", headers=h))
+    d = ok(client.get("/api/link/departures", headers=h))[0]
+    later = (datetime.fromisoformat(d["leaves"]) + timedelta(minutes=30)).isoformat()
+    ok(client.post(f"/api/link/departures/{d['id']}/time", json={"leaves": later}, headers=h))
+    ok(client.post("/api/link/inbound", json={"supplier": "X", "lines": [{"sku": s["code"], "qty": 40}]}, headers=h))
+    assert client.get("/api/orders", headers=h).status_code == 401  # a key opens nothing else
+    assert client.post("/api/tms/connect", json={"link": "http://127.0.0.1/portal?key=x"}).status_code == 400
+
+
+@pytest.mark.parametrize("path", ["template", "sample"])
+def test_own_data(client, path):
+    f = client.get(f"/api/data/{path}.xlsx").content
+    r = ok(client.post("/api/data/check?filename=x.xlsx", content=f))
+    assert r["ok"], r["errors"][:5]
+    r = ok(client.post("/api/data/upload?filename=x.xlsx", content=f))
+    assert r["loaded"] and r["state"]["source"] == "upload"
+    step(client, 300 if path == "template" else 60)
+    sh = ok(client.get("/api/orders?status=all"))
+    assert sh["total"]
+    if path == "template":
+        assert sh["counts"].get("shipped", 0) + sh["counts"].get("loaded", 0) + sh["counts"].get("packed", 0) >= 3, sh["counts"]
+    ok(client.get("/api/slotting"))
+    ok(client.get("/api/labor?day=1"))
+    ok(client.post("/api/sim/reset", json={}))
+    ok(client.post("/api/data/activate", json={"source": "sample"}))
+
+
+def test_small_workbook_and_plain_problems(client):
+    from openpyxl import Workbook
+
+    def book(products, orders):
+        wb = Workbook()
+        a, b = wb.active, wb.create_sheet("Orders")
+        a.title = "Products"
+        for r in products:
+            a.append(r)
+        for r in orders:
+            b.append(r)
+        f = io.BytesIO()
+        wb.save(f)
+        return f.getvalue()
+
+    head, oh = ["SKU", "Description", "Unit", "Units per pallet"], ["Order", "Customer", "SKU", "Qty"]
+    good = book([head, ["X1", "Widget", "piece", 400], ["X2", "Crate", "case", 40]], [oh, ["1", "Ann", "X1", 3], ["1", "Ann", "X2", 2], ["2", "Bob", "X2", 44]])
+    r = ok(client.post("/api/data/upload?filename=my_shop.xlsx", content=good))
+    assert r["loaded"], r["errors"]
+    assert len(r["notes"]) >= 3
+    step(client, 420)
+    assert ok(client.get("/api/orders?status=all"))["counts"].get("shipped") == 2
+    r = ok(client.post("/api/data/check", content=book([head, ["X1", "Widget", "banana", "many"], ["X1", "Again", "case", 5]], [oh, ["1", "Ann", "X9", 0]])))
+    assert not r["ok"] and {e["row"] for e in r["errors"]} >= {2}
+    assert not ok(client.post("/api/data/check", content=b"not excel"))["ok"]
