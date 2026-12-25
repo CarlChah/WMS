@@ -5,10 +5,11 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from sqlalchemy.orm.attributes import flag_modified
 
 from . import address as A
+from . import billing
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -170,6 +171,8 @@ def edit_sku_fields(k: M.Sku, d: dict) -> None:
     for f in ("name", "family", "supplier"):
         if f in d:
             setattr(k, f, " ".join(str(d[f] or "").split())[: {"name": 120, "family": 60, "supplier": 80}[f]])
+    if "client" in d:
+        k.client_id = billing.owner(object_session(k), d["client"])
     for f, (lo, hi) in SKU_NUMBERS.items():
         if d.get(f) in (None, ""):
             continue
@@ -189,7 +192,7 @@ def new_sku(w: World, p: dict) -> M.Sku:
     row = X.product(p, float(p.get("units_day") or 0), 0.0, rep)
     if rep.n:
         bad(rep.errors[0]["message"])
-    k = M.Sku(**row, abc="C", active=True)
+    k = M.Sku(**row, abc="C", active=True, client_id=billing.owner(w.db, p.get("client")))
     check_sku(k)
     want = str(p.get("loc") or "").strip().lower()
     if want:
@@ -208,7 +211,7 @@ def new_sku(w: World, p: dict) -> M.Sku:
 
 def _saved_sku(w: World, k: M.Sku) -> dict:
     fields = ("code", "name", "family", "kind", "zone", "hazmat", "abc", "supplier", "lines_day", "history", "pallet_in", *SKU_NUMBERS)
-    return {**{f: getattr(k, f) for f in fields}, "face": w.locs[k.face_id].code if k.face_id else None}
+    return {**{f: getattr(k, f) for f in fields}, "face": w.locs[k.face_id].code if k.face_id else None, "client": w.clients.get(k.client_id)}
 
 
 @router.post("/api/skus")

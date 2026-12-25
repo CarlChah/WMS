@@ -87,10 +87,12 @@ def load(db: Session, ds: dict) -> M.Company:
     if ds.get("source") == "sample":
         _bulk(db, M.DayStat, seed.past_days(st.seed, start.date()))
     _bulk(db, M.Customer, ds["customers"])
+    _bulk(db, M.Client, [{**c, "since": _d(c.get("since")) or start.date()} for c in ds.get("clients") or []])
     db.flush()
+    clients = {c: i for c, i in db.execute(select(M.Client.code, M.Client.id))}
     loc = {c: i for c, i in db.execute(select(M.Location.code, M.Location.id))}
     fields = {c.name for c in M.Sku.__table__.columns}
-    _bulk(db, M.Sku, [{**{k: v for k, v in s.items() if k in fields}, "face_id": loc.get(s.get("face"))} for s in ds["skus"]])
+    _bulk(db, M.Sku, [{**{k: v for k, v in s.items() if k in fields}, "face_id": loc.get(s.get("face")), "client_id": clients.get(s.get("client"))} for s in ds["skus"]])
     db.flush()
     sku = {c: i for c, i in db.execute(select(M.Sku.code, M.Sku.id))}
     _bulk(db, M.Kit, [{"code": k["code"], "name": k["name"], "active": k.get("active", True), "parts": [{"sku_id": sku[c], "qty": q} for c, q in k["parts"]]} for k in ds.get("kits") or []])
@@ -101,6 +103,10 @@ def load(db: Session, ds: dict) -> M.Company:
                      "expiry": _d(k.get("expiry")), "received": _dt(k.get("received")) or start, "status": k.get("status") or "available", "note": k.get("note") or ""})
     _bulk(db, M.Stock, rows)
     st.counters = {"lpn": len(rows)}
+    if ds.get("client_days"):
+        from .billing import load_history
+
+        load_history(db, clients, ds["client_days"])
     places = ds["layout"]["places"]
     wr = []
     for w in ds["workers"]:

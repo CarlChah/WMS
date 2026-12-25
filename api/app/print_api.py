@@ -79,6 +79,17 @@ def _head(db: Session, orders: list[M.Order]) -> dict[int, dict]:
     return out
 
 
+@router.get("/invoices")
+def invoices(db: Session = Depends(dbm.get_db), ids: str = ""):
+    from .billing import invoice_page
+
+    co = S.company(db)
+    rows = list(db.scalars(select(M.Invoice).where(M.Invoice.id.in_(_ids(ids))).order_by(M.Invoice.number)))
+    if not rows:
+        bad("Choose an invoice.", 404)
+    return {"site": co.name, "now": iso(S.sim(db).now), "items": [invoice_page(db, v) for v in rows]}
+
+
 @router.get("/slips")
 def slips(db: Session = Depends(dbm.get_db), ids: str = "", departure_id: int | None = None):
     orders = _orders(db, ids, departure_id)

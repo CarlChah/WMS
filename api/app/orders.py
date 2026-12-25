@@ -65,12 +65,13 @@ def get_order(oid: int, db: Session = Depends(dbm.get_db)):
     lines = list(db.scalars(select(M.OrderLine).where(M.OrderLine.order_id == oid).order_by(M.OrderLine.id)))
     skus = {s.id: s for s in db.scalars(select(M.Sku).where(M.Sku.id.in_([l.sku_id for l in lines])))}
     locs = {l.id: l.code for l in db.scalars(select(M.Location).where(M.Location.id.in_([s.face_id for s in skus.values() if s.face_id])))}
+    whose = dict(db.execute(select(M.Client.id, M.Client.name)).all())
     names = dict(db.execute(select(M.Worker.id, M.Worker.name)).all())
     since = o.released_at or o.created
     ts = [t for t in db.scalars(select(M.Task).where(or_(M.Task.status.in_(("planned", "released", "active")), M.Task.end >= since)).order_by(M.Task.id)) if oid in (t.data or {}).get("orders", ()) and t.status != "cancelled"]
     return {**order_row(o, cust, now, len(lines), sum(l.qty for l in lines), sum(l.short for l in lines), dep.route if dep else ""), "promised": iso(o.promised), "released_at": iso(o.released_at), "picked_at": iso(o.picked_at),
             "packed_at": iso(o.packed_at), "address": A.lines(A.of(o, cust)), "place": A.of(o, cust), "kits": kits.shown(o, {s.id: s for s in db.scalars(select(M.Sku).where(M.Sku.id.in_({p["sku_id"] for k in o.kits or [] for p in k["parts"]})))}), "note": o.note, "ref": o.ref, "min_shelf_days": cust.min_shelf_days, "carrier": dep.carrier if dep else "", "boxes": o.cartons or [],
-            "items": [{"id": l.id, "sku_id": l.sku_id, "sku": skus[l.sku_id].code, "name": skus[l.sku_id].name, "kind": skus[l.sku_id].kind, "loc": locs.get(skus[l.sku_id].face_id, ""), "qty": l.qty, "picked": l.picked, "short": l.short, "pallet_qty": l.pallet_qty,
+            "items": [{"id": l.id, "sku_id": l.sku_id, "sku": skus[l.sku_id].code, "name": skus[l.sku_id].name, "client": whose.get(skus[l.sku_id].client_id, ""), "kind": skus[l.sku_id].kind, "loc": locs.get(skus[l.sku_id].face_id, ""), "qty": l.qty, "picked": l.picked, "short": l.short, "pallet_qty": l.pallet_qty,
                        "face_qty": l.face_qty} for l in lines],
             "tasks": [task_row(t, names) for t in ts],
             "trucks": [{"id": d.id, "route": d.route, "leaves": iso(d.leaves)} for d in db.scalars(select(M.Departure).where(M.Departure.status == "open", M.Departure.route == (dep.route if dep else cust.route)).order_by(M.Departure.leaves).limit(6))],

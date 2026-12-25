@@ -137,7 +137,7 @@ export default function Data() {
   const live = async (on: boolean) => {
     if (!window.confirm(on
       ? `Start ${data.company} for real, now? It starts again from your saved workbook with every order open. Orders and changes you made while practicing are not carried over.`
-      : "Leave live mode? The orders, tasks and stock changes recorded since you went live are erased. Download them first under Reports if you need them.")) return;
+      : "Leave live mode? The orders, tasks and stock changes recorded since you went live are erased, invoices included. Download them first under Reports if you need them.")) return;
     setBusy("live");
     try {
       await api("/api/data/live", { body: { on, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });

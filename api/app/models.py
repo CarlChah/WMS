@@ -184,6 +184,26 @@ class Door(Owned, Base):
     active: Mapped[bool] = _b(True)
 
 
+class Client(Owned, Base):
+    """A company whose goods this warehouse stores and ships, and what it pays. Not the same as a customer, who receives orders."""
+
+    __tablename__ = "client"
+    id: Mapped[int] = _id()
+    code: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = _s(120)
+    contact: Mapped[str] = _s(120)
+    email: Mapped[str] = _s(254)
+    street: Mapped[str] = _s(160)
+    city: Mapped[str] = _s(80)
+    state: Mapped[str] = _s(4)
+    zip: Mapped[str] = _s(10)
+    terms_days: Mapped[int] = _i(30)
+    tax_pct: Mapped[float] = _f()
+    rates: Mapped[dict] = mapped_column(JSON, default=dict)  # price by key, see rates.py
+    active: Mapped[bool] = _b(True)
+    since: Mapped[date] = mapped_column(Date)
+
+
 class Sku(Owned, Base):
     __tablename__ = "sku"
     id: Mapped[int] = _id()
@@ -212,6 +232,7 @@ class Sku(Owned, Base):
     face_min: Mapped[int] = _i()
     face_max: Mapped[int] = _i()
     active: Mapped[bool] = _b(True)
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("client.id"), nullable=True, index=True)  # whose goods; none: the warehouse's own
 
 
 class Kit(Owned, Base):
@@ -432,3 +453,53 @@ class DayStat(Owned, Base):
     id: Mapped[int] = _id()
     day: Mapped[date] = mapped_column(Date, index=True)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+# ------------------------------------------------------------------ billing the clients
+class Invoice(Owned, Base):
+    __tablename__ = "invoice"
+    id: Mapped[int] = _id()
+    number: Mapped[str] = mapped_column(String(24), index=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("client.id"), index=True)
+    start: Mapped[date] = mapped_column(Date)
+    end: Mapped[date] = mapped_column(Date)
+    made: Mapped[date] = mapped_column(Date)
+    due: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = _s(8, "draft", index=True)  # draft (follows its days and charges) | sent (fixed) | paid | void
+    lines: Mapped[list] = mapped_column(JSON, default=list)  # [{key, label, unit, qty, price, amount, note}]
+    subtotal: Mapped[float] = _f()
+    tax: Mapped[float] = _f()
+    total: Mapped[float] = _f()
+    bill_to: Mapped[dict] = mapped_column(JSON, default=dict)  # the client as it was then
+    sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class ClientDay(Owned, Base):
+    """What was done and stored for one client on one closed day. Kept for good; see billing.py."""
+
+    __tablename__ = "client_day"
+    __table_args__ = (Index("ix_client_day", "company_id", "client_id", "day", unique=True),)
+    id: Mapped[int] = _id()
+    client_id: Mapped[int] = mapped_column(ForeignKey("client.id"))
+    day: Mapped[date] = mapped_column(Date)
+    qty: Mapped[dict] = mapped_column(JSON, default=dict)  # rate key -> how many
+    prices: Mapped[dict] = mapped_column(JSON, default=dict)  # the price list of that day
+    labor: Mapped[float] = _f()  # what the work cost, in dollars
+    boxes: Mapped[float] = _f()  # and the boxes
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoice.id"), nullable=True, index=True)
+
+
+class Charge(Owned, Base):
+    """Extra work or a credit, typed in by hand."""
+
+    __tablename__ = "charge"
+    id: Mapped[int] = _id()
+    client_id: Mapped[int] = mapped_column(ForeignKey("client.id"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    text: Mapped[str] = _s(200)
+    qty: Mapped[float] = _f(1)
+    unit: Mapped[str] = _s(20)
+    price: Mapped[float] = _f()
+    actor: Mapped[str] = _s(120)
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoice.id"), nullable=True, index=True)

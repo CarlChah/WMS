@@ -32,7 +32,7 @@ jobs:
         run: pytest -q -n 2
         working-directory: api
       - name: API tests (PostgreSQL)
-        run: pytest -q tests/test_api.py -k "apart or new_order or own_data"
+        run: pytest -q tests/test_api.py -k "apart or new_order or own_data or billing or clients"
         working-directory: api
         env:
           WMS_TEST_DATABASE_URL: postgresql://wms:wms@localhost:5432/wms

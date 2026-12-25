@@ -144,6 +144,42 @@ def _products(r: random.Random) -> list[dict]:
 VOLUME = {"stores": 54, "store_case": 21, "store_each": 8, "wholesale": 22, "wholesale_lines": 8, "online": 760, "online_lines": 1.9}
 
 
+# three companies store their goods here; everything else is Bayline's own
+CLIENTS = [
+    {"code": "LAKE", "name": "Lakeshore Dairy", "contact": "Nora Whitfield", "email": "accounts@lakeshoredairy.example", "street": "118 Creamery Road", "city": "Burlington", "state": "VT", "zip": "05401", "terms_days": 30, "tax_pct": 0.0, "families": ("Dairy", "Fresh prepared"),
+     "rates": {"store_pallet": 18, "store_chilled": 26, "in_pallet": 14, "order": 2.5, "case": 0.55, "pallet_out": 11, "ship_pallet": 7.5, "return_unit": 1.5, "account": 250, "minimum": 5000}},
+    {"code": "PAW", "name": "Pawprint Pet Foods", "contact": "Eli Marsh", "email": "billing@pawprintpets.example", "street": "42 Foundry Street", "city": "Nashua", "state": "NH", "zip": "03060", "terms_days": 30, "tax_pct": 0.0, "families": ("Pet food",),
+     "rates": {"store_pallet": 17, "in_pallet": 12, "order": 2, "case": 0.5, "pallet_out": 10, "ship_pallet": 7.5, "account": 150, "minimum": 7500}},
+    {"code": "VOLT", "name": "Voltline Electronics", "contact": "Priya Raman", "email": "ap@voltline.example", "street": "9 Harbor Road", "city": "Quincy", "state": "MA", "zip": "02169", "terms_days": 15, "tax_pct": 0.0, "families": ("Electronics",),
+     "rates": {"store_pallet": 20, "store_shelf": 4, "in_pallet": 16, "order": 0.75, "piece": 0.15, "box": 0.5, "return_unit": 1, "account": 200}},
+]
+
+
+def past_clients(seed: int, start: date) -> list[dict]:
+    """What was done and stored for the clients in the months before the sample starts: the last month is ready to bill, the one before is on
+    invoices. Shaped after days this warehouse really runs."""
+    r = random.Random(f"clients-{seed}")
+    out = []
+    y, m = (start.year, start.month - 2) if start.month > 2 else (start.year - 1, start.month + 10)
+    day = date(y, m, 1)
+    while day < start:
+        wd = (1.1, 1.0, 1.0, 1.05, 1.1, 0.8, 0.65)[day.weekday()]
+        for c in CLIENTS:
+            u = CLIENT_DAY[c["code"]]
+            busy = wd * r.uniform(0.93, 1.07)
+            qty = {k: max(0, round(v * (r.uniform(0.96, 1.04) if k.startswith("store") else busy))) for k, v in u["qty"].items()}
+            out.append({"client": c["code"], "day": day, "qty": {**{k: v for k, v in qty.items() if v}, "account": 1}, "prices": dict(c["rates"]), "labor": round(u["labor"] * busy * r.uniform(0.97, 1.05), 2), "boxes": round(u["boxes"] * busy, 2)})
+        day += timedelta(days=1)
+    return out
+
+
+CLIENT_DAY = {  # an ordinary day of each client
+    "LAKE": {"qty": {"store_cuft": 4600, "store_chilled": 101, "in_pallet": 11, "in_truck": 1, "case": 1030, "pallet_out": 9, "line": 178, "order": 66, "ship_pallet": 17}, "labor": 178, "boxes": 0},
+    "PAW": {"qty": {"store_cuft": 2050, "store_pallet": 46, "in_pallet": 4, "in_truck": 1, "case": 212, "pallet_out": 4, "line": 54, "order": 40, "ship_pallet": 7}, "labor": 50, "boxes": 0},
+    "VOLT": {"qty": {"store_cuft": 1060, "store_pallet": 38, "store_shelf": 38, "in_pallet": 1, "piece": 845, "line": 378, "order": 268, "box": 141, "return_unit": 5}, "labor": 205, "boxes": 53},
+}
+
+
 def _expected(p: dict) -> tuple[float, float]:
     """(lines, units) a day this product should see, from the volumes above."""
     v = VOLUME
@@ -245,6 +281,9 @@ def generate(seed: int | None = None) -> dict:
             stock.append({"sku": p["code"], "location": at["code"], "qty": p["per_pallet"], **lotinfo(max(0, (5 if p["shelf_days"] and p["shelf_days"] < 60 else 12) - 2 * k))})
     for row in r.sample([s for s in stock if s["location"][-1] != "1"], 4):
         row["status"], row["note"] = "hold", "Waiting for a quality check"
+    whose = {f: c["code"] for c in CLIENTS for f in c["families"]}
+    for s in skus:
+        s["client"] = whose.get(s["family"])
     customers = []
     chains = ["Corner Pantry", "Greenleaf Market", "Village Grocer", "Daily Goods"]
     for i in range(VOLUME["stores"]):
@@ -265,7 +304,7 @@ def generate(seed: int | None = None) -> dict:
             (["each", "pack", "count"], 360, 870), (["each", "pack", "case"], 660, 1200), (["pack", "each", "count"], 420, 930), (["pack", "each", "dock"], 690, 1200)]
     workers = [{"code": f"W{i + 1:02d}", "name": f"{FIRST[i]} {LAST[i]}", "skills": s, "shift_start": a, "shift_end": z, "wage": 27.0 + (2.0 if s[0] == "lift" else 0.0),
                 "true_pace": round(min(1.25, max(0.78, r.gauss(1.0, 0.11))), 3)} for i, (s, a, z) in enumerate(crew)]
-    return {"company": config.DEMO_COMPANY, "start": start.isoformat(), "seed": seed, "source": "sample", **b, "kits": _kits(skus), "skus": skus, "stock": stock, "customers": customers, "routes": ROUTES,
+    return {"company": config.DEMO_COMPANY, "start": start.isoformat(), "seed": seed, "source": "sample", **b, "kits": _kits(skus), "skus": skus, "stock": stock, "customers": customers, "clients": [{k: v for k, v in c.items() if k != "families"} for c in CLIENTS], "client_days": past_clients(seed, start.date()), "routes": ROUTES,
             "workers": workers, "orders": [], "inbound": [], "settings": {}}
 
 
