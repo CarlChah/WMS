@@ -11,6 +11,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from wms_engine import stock as K
 
+from . import address as A
 from . import config, seed
 from . import models as M
 from . import services as S
@@ -22,13 +23,13 @@ from .world import OPEN, World, forget
 class Ops:
     # ----------------------------------------------------------------------- orders
     def add_order(self, db: Session, cust: M.Customer, lines: list[tuple], created: datetime, number: str | None = None, due: datetime | None = None, priority: int | None = None, ship_to: str = "",
-                  source: str = "manual", status: str | None = None, ref: str = "", note: str = "") -> M.Order:
+                  source: str = "manual", status: str | None = None, ref: str = "", note: str = "", address: dict | None = None) -> M.Order:
         st = S.sim(db)
         dep = self.departure_for(db, cust, created, due)
         if dep is None:
             raise ValueError(f"No truck on route {cust.route or '(none)'} leaves after {created:%a %H:%M}.")
         o = M.Order(number=number or S.next_number(st, "order", {"store": "SO", "wholesale": "WH"}.get(cust.channel, "WEB")), customer_id=cust.id, ship_to=ship_to or cust.name, priority=priority or cust.priority,
-                    status=status or ("future" if created > st.now else "open"), created=created, departure_id=dep.id, due=dep.leaves, promised=dep.leaves, source=source, ref=ref, note=note, cartons=[])
+                    status=status or ("future" if created > st.now else "open"), created=created, departure_id=dep.id, due=dep.leaves, promised=dep.leaves, source=source, ref=ref, note=note, cartons=[], address=A.other(address, cust))
         db.add(o)
         db.flush()
         for k, q in lines:
@@ -116,7 +117,7 @@ class Ops:
             custs = list(db.scalars(select(M.Customer).order_by(M.Customer.id)))
             for o in seed.day_orders(st.seed, day, skus, pop, custs):
                 if o["lines"] and (first or o["created"] > st.now):
-                    self.add_order(db, o["customer"], o["lines"], o["created"], ship_to=o.get("ship_to", ""), source="sample")
+                    self.add_order(db, o["customer"], o["lines"], o["created"], ship_to=o.get("ship_to", ""), source="sample", address=o.get("address"))
             days = (day, day + timedelta(days=1)) if first else (day + timedelta(days=1),)
             for i, d in enumerate(days):
                 self.buy(db, st, d, skus, extra=i)
@@ -141,7 +142,7 @@ class Ops:
             c = custs.get(o["customer"])
             lines = [(skus[k], max(1, round(q * r.uniform(0.6, 1.4)))) for k, q in o["lines"] if k in skus]
             if c and lines and at > st.now:
-                self.add_order(db, c, lines, at, ship_to=o.get("ship_to") or "", source="sample")
+                self.add_order(db, c, lines, at, ship_to=o.get("ship_to") or "", source="sample", address=o.get("address"))
 
     def buy(self, db: Session, st: M.SimState, day: date, skus: list, extra: int = 0) -> None:
         """Order from suppliers what will run low, to arrive on ``day``."""

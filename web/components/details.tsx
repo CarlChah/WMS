@@ -2,6 +2,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { KIND_LABEL, PRIORITY, SKILL_LABEL, fmtT, hrs, minsBetween, money, num, span } from "@/lib/api";
 import { useLive } from "@/lib/live";
+import { AddressFields } from "./records";
 import { DetailCtx, useDetail, type DetailKind } from "./detailctx";
 import { Columns } from "./charts";
 import { Chip, Drawer, Kind, Loading, Open, Risk, Term, useAct, useLiveApi } from "./ui";
@@ -41,6 +42,7 @@ export function TaskLines({ tasks, who = true }: { tasks: any[]; who?: boolean }
 function OrderView({ id, onClose, back }: P) {
   const { data: o, error } = useLiveApi<any>(`/api/orders/${id}`);
   const { run, busy } = useAct();
+  const [to, setTo] = useState<any>(null);
   if (!o) return <Frame title="Order" onClose={onClose} back={back}><Loading error={error} /></Frame>;
   const act = (a: string, body?: any, say?: string) => run(`/api/orders/${id}/${a}`, body, (r) => say || (r?.changes?.[0]?.text ?? "Done. The plan has changed."));
   const open_ = ["open", "working"].includes(o.status);
@@ -49,7 +51,7 @@ function OrderView({ id, onClose, back }: P) {
   return (
     <Frame title={<>{o.number} <Chip s={o.status} /> {!["shipped", "cancelled"].includes(o.status) && <Risk risk={o.risk} />}</>} onClose={onClose} back={back} wide>
       <dl className="kv">
-        <dt>Customer</dt><dd>{o.customer}{o.ship_to && o.ship_to !== o.customer && <span className="muted"> · {o.ship_to}</span>}</dd>
+        <dt>Customer</dt><dd>{o.customer}{o.ship_to && o.ship_to !== o.customer && <span className="muted"> · {o.ship_to}</span>}{o.address.length > 0 && <div className="muted small">{o.address.join(", ")}</div>}</dd>
         <dt>Truck</dt><dd>{o.route ? `${o.route}, ${o.carrier}` : "None yet"}, leaves {fmtT(o.due)}{o.promised && o.promised !== o.due && <span className="muted"> · promised {fmtT(o.promised)}</span>}</dd>
         {o.eta && !["shipped", "cancelled"].includes(o.status) && <><dt>{["packed", "loaded"].includes(o.status) ? "Ready since" : "Expected ready"}</dt><dd>{fmtT(o.eta)}{open_ && <span className="muted"> · {minsBetween(o.eta, o.due) >= 0 ? `${span(minsBetween(o.eta, o.due))} to spare` : `${span(minsBetween(o.eta, o.due))} too late`}</span>}</dd></>}
         <dt>Priority</dt><dd>{PRIORITY[o.priority]}</dd>
@@ -65,8 +67,11 @@ function OrderView({ id, onClose, back }: P) {
         {o.trucks.length > 1 && <select className="pillsel" aria-label="Move to another truck" value="" disabled={busy} onChange={(e) => e.target.value && act("truck", { departure_id: Number(e.target.value) })}>
           <option value="">Move to another truck</option>{o.trucks.filter((t: any) => t.leaves !== o.due).map((t: any) => <option key={t.id} value={t.id}>{fmtT(t.leaves)}</option>)}</select>}
         {open_ && <select className="pillsel" aria-label="Priority" value={o.priority} disabled={busy} onChange={(e) => act("priority", { priority: Number(e.target.value) })}>{[1, 2, 3].map((p) => <option key={p} value={p}>{PRIORITY[p]}</option>)}</select>}
+        <button className="btn sm" disabled={busy} onClick={() => setTo(to ? null : { street: "", city: "", state: "", zip: "", ...o.place, ship_to: o.ship_to })}>Change the address</button>
         {["open", "working", "hold"].includes(o.status) && <button className="btn sm" disabled={busy} onClick={() => window.confirm(`Cancel ${o.number}? This cannot be undone.`) && act("cancel")}>Cancel the order</button>}
       </div>}
+      {to && <form className="note" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (await run(`/api/orders/${id}/address`, to, "The address is changed. Print the label again if it was printed before.")) setTo(null); }}>
+        <AddressFields value={to} onChange={setTo} name /><div className="row mt"><button className="btn sm primary" disabled={busy}>Save</button><button type="button" className="btn sm" onClick={() => setTo(null)}>Cancel</button></div></form>}
       {o.status !== "cancelled" && <div className="row wrap mt"><span className="small muted">Print</span><a className="btn sm" href={`/print?what=slips&ids=${id}`} target="_blank" rel="noreferrer">Packing slip</a>{["packed", "loaded", "shipped"].includes(o.status) && <a className="btn sm" href={`/print?what=labels&ids=${id}`} target="_blank" rel="noreferrer">Shipping labels</a>}</div>}
       <H>Products</H>
       <div className="scroll"><table><thead><tr><th>Product</th><th>From</th><th className="num">Ordered</th><th className="num">Picked</th><th /></tr></thead>
@@ -148,7 +153,7 @@ function SkuView({ id, onClose, back }: P) {
   return (
     <Frame title={k.code} onClose={onClose} back={back} wide>
       <div style={{ font: "600 22px/1.2 var(--display)", marginBottom: 6 }}>{k.name}</div>
-      <div className="row wrap" style={{ marginBottom: 14 }}><Chip label={`${k.abc} product`} tone="acc" /><span className="chip">{k.family}</span>{k.zone === "chilled" && <Chip label="Chilled" tone="acc" />}{k.hazmat && <Chip label="Hazardous" tone="warn" />}{k.flags.map((f: string) => <Chip key={f} label={FLAG[f] || f} tone={f === "slow" ? "" : f === "out" ? "bad" : "warn"} />)}</div>
+      <div className="row wrap" style={{ marginBottom: 14 }}><Chip label={`${k.abc} product`} tone="acc" />{k.family && <span className="chip">{k.family}</span>}{k.zone === "chilled" && <Chip label="Chilled" tone="acc" />}{k.hazmat && <Chip label="Hazardous" tone="warn" />}{k.flags.map((f: string) => <Chip key={f} label={FLAG[f] || f} tone={f === "slow" ? "" : f === "out" ? "bad" : "warn"} />)}</div>
       <div className="stats">
         <div><b>{num(k.on_hand)}</b><small>{unit} on hand{k.held > 0 && `, ${num(k.held)} on hold`}</small></div>
         <div><b>{num(k.waiting)}</b><small>wanted by open orders</small></div>
@@ -175,16 +180,19 @@ function SkuView({ id, onClose, back }: P) {
         <dt>Size</dt><dd>{k.size.join(" × ")} in, {k.lb} lb, {num(k.per_pallet)} on a pallet</dd>
         <dt>Value</dt><dd>{money(k.value)} on hand, {money(k.unit_value, 2)} each</dd>
       </dl>
-      {edit ? <form className="row wrap mt" style={{ alignItems: "flex-end" }} onSubmit={async (e) => { e.preventDefault(); if (await run(`/api/skus/${id}`, { face_min: Number(edit.face_min), face_max: Number(edit.face_max), lead_days: Number(edit.lead_days), supplier: edit.supplier }, "Saved.", { method: "PATCH" })) setEdit(null); }}>
-        {[["face_min", "Refill below"], ["face_max", "Refill up to"], ["lead_days", "Lead time, days"]].map(([f, l]) => <label key={f} className="field" style={{ width: 120 }}><span>{l}</span><input type="number" step="any" value={edit[f]} onChange={(e) => setEdit({ ...edit, [f]: e.target.value })} /></label>)}
-        <label className="field" style={{ flex: "1 1 160px" }}><span>Supplier</span><input type="text" value={edit.supplier} onChange={(e) => setEdit({ ...edit, supplier: e.target.value })} /></label>
-        <button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button></form>
-        : <div className="mt"><button className="btn sm" onClick={() => setEdit({ face_min: k.face_min, face_max: k.face_max, lead_days: k.lead_days, supplier: k.supplier })}>Change these</button></div>}
+      {edit ? <form style={{ display: "grid", gap: 12, marginTop: 14 }} onSubmit={async (e) => { e.preventDefault(); if (await run(`/api/skus/${id}`, edit, "Saved.", { method: "PATCH" })) setEdit(null); }}>
+        <label className="field"><span>Name</span><input type="text" required maxLength={120} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+        <div className="grid g3">{EDIT.filter(([f]) => f !== "per_case" || k.kind === "each").map(([f, l, t]) => <label key={f} className="field"><span>{l}</span><input type={t || "number"} step="any" value={edit[f]} onChange={(e) => setEdit({ ...edit, [f]: e.target.value })} /></label>)}</div>
+        <div className="row"><button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button></div></form>
+        : <div className="mt"><button className="btn sm" onClick={() => setEdit({ ...Object.fromEntries(EDIT.map(([f]) => [f, k[f]])), name: k.name, l_in: k.size[0], w_in: k.size[1], h_in: k.size[2], value: k.unit_value })}>Change these</button></div>}
       <H>Movements</H>
       <div className="scroll" style={{ maxHeight: 320 }}><table><tbody>{k.txns.map((t: any, i: number) => <tr key={i}><td className="mono small muted">{fmtT(t.ts)}</td><td>{TXN[t.kind] || t.kind}</td><td className="num">{t.qty > 0 ? "+" : ""}{num(t.qty)}</td><td className="mono small">{t.frm}{t.to && t.to !== t.frm && ` to ${t.to}`}</td><td className="small muted">{t.ref} {t.actor}</td></tr>)}</tbody></table></div>
     </Frame>
   );
 }
+const EDIT: [string, string, string?][] = [["family", "Family", "text"], ["supplier", "Supplier", "text"], ["lead_days", "Lead time, days"], ["face_min", "Refill below"], ["face_max", "Refill up to"], ["value", "Cost, $"], ["l_in", "Length, in"], ["w_in", "Width, in"], ["h_in", "Height, in"],
+  ["lb", "Weight, lb"], ["per_pallet", "On a pallet"], ["per_case", "In a case"], ["shelf_days", "Shelf life, days"]];
+
 export const FLAG: Record<string, string> = { reorder: "Order more", out: "Out of stock", expiring: "Expires soon", slow: "Slow", held: "On hold", short: "Short" };
 
 function WorkerView({ id, onClose, back }: P) {

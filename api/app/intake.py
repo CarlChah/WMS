@@ -45,9 +45,12 @@ ALSO = {
                "sku": ("item number", "item code", "item id", "sku number", "product number", "product id", "part number", "part", "material", "lineitem sku", "variant sku"),
                "name": ("item description", "item name", "product name", "product description", "description", "lineitem name", "title"), "qty": ("order quantity", "ordered quantity", "quantity ordered", "lineitem quantity", "pieces", "cases", "open quantity"),
                "created": ("created at", "order time", "order placed", "entered", "date ordered"), "ship_by": ("ship by date", "requested ship date", "requested date", "required date", "need by", "delivery date", "promise date", "promised"),
-               "ship_to": ("ship to name", "delivery name", "consignee")},
+               "ship_to": ("ship to name", "delivery name", "consignee"),
+               "street": ("shipping street", "shipping address1", "shipping address 1", "shipping address", "ship to address", "ship to street", "delivery address", "address1"),
+               "city": ("shipping city", "ship to city", "delivery city", "town"), "state": ("shipping province", "shipping state", "ship to state", "province", "region"),
+               "zip": ("shipping zip", "ship to zip", "ship to zip code", "shipping postcode", "shipping postal code", "postcode")},
     "Stock": {"sku": ("item number", "item code", "sku number", "product number", "part number"), "location": ("location code", "bin location", "warehouse location"), "qty": ("on hand", "quantity on hand", "available", "stock")},
-    "Customers": {"code": ("customer number", "customer id", "account number"), "name": ("company", "customer", "account name"), "state": ("province",), "channel": ("customer type", "channel")},
+    "Customers": {"code": ("customer number", "customer id", "account number"), "name": ("company", "customer", "account name"), "street": ("address1", "shipping address"), "state": ("province",), "zip": ("postcode",), "channel": ("customer type", "channel")},
     "People": {"name": ("employee", "employee name", "worker"), "code": ("employee id", "employee number", "badge"), "shift_start": ("start time", "from"), "shift_end": ("end time", "to")},
     "Deliveries": {"supplier": ("vendor", "vendor name"), "sku": ("item number", "item code", "sku number", "part number"), "qty": ("quantity ordered", "open quantity"), "appt": ("expected date", "expected", "delivery date", "arrival", "due date")},
 }
@@ -186,7 +189,7 @@ def understand(ts: list[Table], sheets: dict, match: dict) -> list[str]:
             row, at = headings(t.peek, sheets[s][1], s)
             n = len(at) + 2 * sum(k in at for k in MARKS[s]) + 3 * (s == known)
             if all(k in at for k in MARKS[s]) or (s == known and len(at) >= 2):
-                if s == "Products" and "number" in headings(t.peek, sheets["Orders"][1], "Orders")[1] and "Orders" not in taken and {"sku", "qty", "customer"} <= set(headings(t.peek, sheets["Orders"][1], "Orders")[1]):
+                if s == "Products" and "Orders" in sheets and "number" in headings(t.peek, sheets["Orders"][1], "Orders")[1] and "Orders" not in taken and {"sku", "qty", "customer"} <= set(headings(t.peek, sheets["Orders"][1], "Orders")[1]):
                     continue  # an order list with product names in it
                 if n > best[0]:
                     best = (n, s, row, at)

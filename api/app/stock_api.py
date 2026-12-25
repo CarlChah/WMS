@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 from wms_engine import slotting as L
 from wms_engine import stock as K
 
+from . import address as A
 from . import db as dbm
-from . import floor, seed
+from . import floor, records, seed
 from . import models as M
 from . import services as S
 from .core import bad, change, iso, who
@@ -123,23 +124,15 @@ def sku(sid: int, db: Session = Depends(dbm.get_db)):
 
 @router.patch("/api/skus/{sid}")
 def edit_sku(sid: int, body: dict = Body(...)):
-    """Refill levels, lead time, supplier and value of one product."""
-    with change("A product's refill levels changed") as w:
+    """Name, size, refill levels, lead time, supplier and value of one product."""
+    with change("A product changed") as w:
         k = w.db.get(M.Sku, sid)
         if k is None:
             bad("No such product.", 404)
-        for f, lo, hi in (("face_min", 0, 1e6), ("face_max", 1, 1e6), ("lead_days", 0.1, 365), ("value", 0, 1e6)):
-            if f in body:
-                v = float(body[f])
-                if not lo <= v <= hi:
-                    bad("That number is out of range.")
-                setattr(k, f, int(v) if f.startswith("face") else v)
-        if k.face_min >= k.face_max:
-            bad("The minimum must be below the maximum.")
-        if "supplier" in body:
-            k.supplier = str(body["supplier"])[:80]
-        for f in ("face_min", "face_max", "lead_days", "value", "supplier"):
+        records.edit_sku_fields(k, body)
+        for f in ("name", "family", "supplier", *records.SKU_NUMBERS):
             setattr(w.skus[sid], f, getattr(k, f))
+        records.remember(w.db, "skus", [records._saved_sku(w, k)])
         w.db.flush()
         forget(w.st.company_id)
     return {"ok": True}
@@ -282,7 +275,8 @@ def trace(sku_id: int, lot: str = Query(..., min_length=1, max_length=24), db: S
     refs = list(went)
     for n in range(0, len(refs), 500):
         for o, c in db.execute(select(M.Order, M.Customer).join(M.Customer, M.Customer.id == M.Order.customer_id).where(M.Order.number.in_(refs[n:n + 500]))):
-            orders.append({"id": o.id, "number": o.number, "customer": c.name, "ship_to": o.ship_to, "place": f"{c.city}, {c.state}" if c.city and c.state else c.city, "qty": went[o.number], "status": o.status, "shipped": iso(o.shipped_at)})
+            a = A.of(o, c)
+            orders.append({"id": o.id, "number": o.number, "customer": c.name, "ship_to": o.ship_to, "place": ", ".join(x for x in (a.get("city"), a.get("state")) if x), "qty": went[o.number], "status": o.status, "shipped": iso(o.shipped_at)})
     orders.sort(key=lambda r: (r["status"] == "shipped", r["customer"], r["number"]))
     return {"sku_id": k.id, "sku": k.code, "name": k.name, "unit": "cases" if k.kind == "case" else "pieces", "lot": lot, "stock": here, "on_hand": sum(s["qty"] for s in here), "for_sale": sum(s["qty"] for s in here if s["status"] == "available"),
             "orders": orders, "inside": sum(o["qty"] for o in orders if o["status"] != "shipped"), "gone": sum(went.values()) - sum(o["qty"] for o in orders if o["status"] != "shipped"), "customers": len({o["customer"] for o in orders if o["status"] == "shipped"})}

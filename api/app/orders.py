@@ -11,13 +11,15 @@ from sqlalchemy.orm.attributes import flag_modified
 from wms_engine import batching as B
 from wms_engine.layout import Pt
 
-from . import floor, planner
+from . import address as A
+from . import floor, planner, records
 from . import db as dbm
 from . import models as M
 from . import services as S
 from .core import bad, change, iso, order_row, task_row, who
 from .ops import ops
 from .services import LOCK
+from .workbook import own_address
 from .world import World
 
 router = APIRouter(tags=["orders"])
@@ -67,7 +69,7 @@ def get_order(oid: int, db: Session = Depends(dbm.get_db)):
     since = o.released_at or o.created
     ts = [t for t in db.scalars(select(M.Task).where(or_(M.Task.status.in_(("planned", "released", "active")), M.Task.end >= since)).order_by(M.Task.id)) if oid in (t.data or {}).get("orders", ()) and t.status != "cancelled"]
     return {**order_row(o, cust, now, len(lines), sum(l.qty for l in lines), sum(l.short for l in lines), dep.route if dep else ""), "promised": iso(o.promised), "released_at": iso(o.released_at), "picked_at": iso(o.picked_at),
-            "packed_at": iso(o.packed_at), "note": o.note, "ref": o.ref, "min_shelf_days": cust.min_shelf_days, "carrier": dep.carrier if dep else "", "boxes": o.cartons or [],
+            "packed_at": iso(o.packed_at), "address": A.lines(A.of(o, cust)), "place": A.of(o, cust), "note": o.note, "ref": o.ref, "min_shelf_days": cust.min_shelf_days, "carrier": dep.carrier if dep else "", "boxes": o.cartons or [],
             "items": [{"id": l.id, "sku_id": l.sku_id, "sku": skus[l.sku_id].code, "name": skus[l.sku_id].name, "kind": skus[l.sku_id].kind, "loc": locs.get(skus[l.sku_id].face_id, ""), "qty": l.qty, "picked": l.picked, "short": l.short, "pallet_qty": l.pallet_qty,
                        "face_qty": l.face_qty} for l in lines],
             "tasks": [task_row(t, names) for t in ts],
@@ -103,7 +105,7 @@ def _read(w: World, body: dict) -> tuple[M.Customer, list[tuple], datetime | Non
 
 def place(w: World, body: dict, source: str = "manual", ref: str = "") -> M.Order:
     cust, lines, due, pr = _read(w, body)
-    o = ops.add_order(w.db, cust, lines, created=w.now, due=due, priority=pr, ship_to=str(body.get("ship_to") or "")[:120], source=source, status="open", ref=(ref or str(body.get("ref") or ""))[:60], note=str(body.get("note") or "")[:300])
+    o = ops.add_order(w.db, cust, lines, created=w.now, due=due, priority=pr, ship_to=str(body.get("ship_to") or "")[:120], address=body.get("address"), source=source, status="open", ref=(ref or str(body.get("ref") or ""))[:60], note=str(body.get("note") or "")[:300])
     for d in w.db.scalars(select(M.Departure).where(M.Departure.status == "open")):
         w.departures.setdefault(d.id, d)
     ops.open_order(w, o)
@@ -191,6 +193,7 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
             codes = {s.code.lower(): s for s in w.skus.values()}
             nums = list(groups)
             known = {v for n in range(0, len(nums), 400) for a in db.execute(select(M.Order.number, M.Order.ref).where(or_(M.Order.number.in_(nums[n:n + 400]), M.Order.ref.in_(nums[n:n + 400])))) for v in a}
+            routes_, taken, added = records.routes(db), {c.code.lower() for c in w.customers.values()}, []
             new, skipped = [], []
             for num, rs in groups.items():
                 if num in known:
@@ -199,7 +202,10 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
                 first = rs[0]
                 c = names.get(str(first["customer"]).strip().lower())
                 if c is None:
-                    rep.err("Orders", first["_row"], "Customer", f"There is no customer {first['customer']}. Use a name or code from the list of customers.")
+                    c = records.new_customer(db, {"name": first["customer"], "channel": "online" if rep.shop else "store", **own_address(first)}, routes_, taken)
+                    db.flush()
+                    w.customers[c.id] = names[c.name.lower()] = c
+                    added.append(c)
                 lines: dict[int, int] = {}
                 for r in rs:
                     k = codes.get(str(r["sku"]).strip().lower())
@@ -219,6 +225,8 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
                 return rep.out()
             if skipped:
                 rep.notes.append(f"{len(skipped)} order{'s are' if len(skipped) > 1 else ' is'} already here and left alone: {', '.join(skipped[:5])}{' and others' if len(skipped) > 5 else ''}.")
+            if added:
+                rep.notes.append(f"{len(added)} new customer{'s' if len(added) != 1 else ''}: {', '.join(c.name for c in added[:5])}{' and others' if len(added) > 5 else ''}. If one of these is a customer you have under another name, change the name in the file.")
             if not new:
                 rep.notes.append("There is nothing new in this file.")
                 rep.summary = {"orders": 0, "lines": 0}
@@ -227,7 +235,7 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
             made = []
             for num, c, lines, due, first in new:
                 try:
-                    o = ops.add_order(db, c, [(w.skus[k], q) for k, q in lines.items()], created=w.now, number=num, due=due, priority=first.get("priority"), ship_to=str(first.get("ship_to") or "")[:120], source="file", status="open", ref=num[:60])
+                    o = ops.add_order(db, c, [(w.skus[k], q) for k, q in lines.items()], created=w.now, number=num, due=due, priority=first.get("priority"), ship_to=str(first.get("ship_to") or "")[:120], address=first, source="file", status="open", ref=num[:60])
                 except ValueError as e:
                     rep.err("Orders", first["_row"], None, str(e))
                     continue
@@ -247,6 +255,7 @@ def bring_in(rows: list[dict], rep, save: bool) -> dict:
                            "late": len(late), "short": len(short), "late_before": before["late"], "late_after": p.kpis["late"], "seconds": p.seconds,
                            "rows": [{"number": o.number, "customer": w.customers[o.customer_id].name, "due": iso(o.due), "eta": iso(o.eta), "late": o in late, "short": sum(l.short for l in w.lines[o.id]), **({"id": o.id} if save else {})} for o in made]}
             if save:
+                records.remember(db, "customers", [records._saved(c) for c in added])
                 w.log("order", f"{len(made)} orders came in from a file.", "", None, who())
                 ops.watch(w)
                 floor.settle_now(db, w)
@@ -310,7 +319,7 @@ def move_truck(w: World, o: M.Order, dep_id: int | None = None) -> None:
 
 @router.post("/api/orders/{oid}/{action}")
 def act(oid: int, action: str, body: dict = Body(default={})):
-    """rush | priority | hold | resume | cancel | ship_short | truck"""
+    """rush | priority | hold | resume | cancel | ship_short | truck | address"""
     with LOCK, dbm.session_scope() as db:
         floor.catch_up(db)
         w = World(db)
@@ -361,6 +370,13 @@ def act(oid: int, action: str, body: dict = Body(default={})):
         elif action == "truck":
             move_truck(w, o, int(body["departure_id"]) if body.get("departure_id") else None)
             why = f"{o.number} moved to another truck"
+        elif action == "address":
+            if o.tms_id:
+                bad(f"{o.number} is booked as {o.tms_ref} to its old address. Cancel that booking in the TMS first.")
+            o.address = A.other(body, w.customers[o.customer_id])
+            o.ship_to = str(body.get("ship_to") or "").strip()[:120] or w.customers[o.customer_id].name
+            w.log("order", f"{o.number} now goes to {', '.join([o.ship_to, *A.lines(A.of(o, w.customers[o.customer_id]))])}.", "order", oid, who())
+            return {"ok": True}
         else:
             bad("Unknown action.", 404)
         p = planner.replan(w, why, auto=False, focus=oid)

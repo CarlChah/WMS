@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useDetail } from "@/components/detailctx";
 import { FLAG } from "@/components/details";
+import { ProductForm, RecordFile } from "@/components/records";
 import { Chip, Head, Loading, Term, Tile, useLiveApi } from "@/components/ui";
 import { compact, download, num } from "@/lib/api";
 import { useLive } from "@/lib/live";
@@ -11,13 +12,14 @@ export default function Stock() {
   const { open } = useDetail();
   const [f, setF] = useState({ q: "", flag: "", sort: "fast" });
   const [n, setN] = useState(100);
+  const [add, setAdd] = useState<"" | "one" | "file">("");
   useEffect(() => { const p = new URLSearchParams(window.location.search); if (p.get("flag")) setF((x) => ({ ...x, flag: p.get("flag")! })); }, []);
   const { data, error } = useLiveApi<any>(`/api/stock?q=${encodeURIComponent(f.q)}&flag=${f.flag}&sort=${f.sort}&limit=${n}`, 10000);
   const s = data?.summary;
   const Pick = ({ flag, label, value, sub, term }: any) => <button className="tile" style={{ textAlign: "left", cursor: "pointer", borderColor: f.flag === flag ? "rgba(75,146,241,.7)" : undefined }} aria-pressed={f.flag === flag} onClick={() => setF({ ...f, flag: f.flag === flag ? "" : flag })}><div className="eyebrow">{term ? <Term t={term}>{label}</Term> : label}</div><div className="v">{num(value)}</div><div className="s">{sub}</div></button>;
   return (
     <div className="page">
-      <Head title="Inventory" actions={<button className="btn" onClick={() => download("/api/data/export/stock.csv", "stock.csv").catch((e) => toast(e.message, true))}>Download as CSV</button>}>What you have, where it is, how long it lasts and what is on its way. Click a product for its history, lots and refill levels.</Head>
+      <Head title="Inventory" actions={<><button className="btn" onClick={() => download("/api/data/export/stock.csv", "stock.csv").catch((e) => toast(e.message, true))}>Download as CSV</button><button className="btn" onClick={() => setAdd("file")}>Products from a file</button><button className="btn primary" onClick={() => setAdd("one")}>New product</button></>}>What you have, where it is, how long it lasts and what is on its way. Click a product for its history, lots and refill levels.</Head>
       {s && <div className="grid g6" style={{ marginBottom: 14 }}>
         <Tile label="On hand" value={"$" + compact(s.value)} sub={`${num(s.skus)} products`} />
         <Pick flag="out" label="Out of stock" value={s.out} sub="nothing left to pick" />
@@ -26,6 +28,8 @@ export default function Stock() {
         <Pick flag="slow" label="Slow" value={s.slow} sub="more than three months" />
         <Tile label="Reserve in use" value={num((100 * s.reserve_used) / Math.max(1, s.reserve), 0)} unit="%" sub={`${num(s.reserve - s.reserve_used)} free locations`} term="Reserve" />
       </div>}
+      {add === "one" && <ProductForm onClose={() => setAdd("")} />}
+      {add === "file" && <RecordFile what="products" onClose={() => setAdd("")} />}
       <div className="filters">
         <input type="search" placeholder="Product, location, family or supplier" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
         <select className="pillsel" aria-label="Sort" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })}><option value="fast">Fastest first</option><option value="days">Runs out first</option><option value="waiting">Most wanted</option><option value="value">Most money</option><option value="code">By code</option></select>

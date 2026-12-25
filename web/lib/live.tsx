@@ -14,13 +14,13 @@ type Live = {
   /** When the last message came in (performance.now), to move things smoothly between two messages. */
   tickAt: React.RefObject<number>;
   /** Goes up whenever the server made a new plan or something changed by hand. Screens reload on it. */
-  version: number; bump: () => void;
+  version: number; bump: () => void; reloadMeta: () => void;
   control: (b: { running?: boolean; speed?: number }) => Promise<void>; setSetting: (b: any) => Promise<void>; refresh: () => void;
   toast: (msg: string, bad?: boolean) => void; tip: (term: string) => string;
 };
 // Outside the office screens (sign-in, the floor screen) there is no live feed; these are harmless stand-ins.
 const NONE: Live = {
-  sim: null, people: [], trucks: [], orders: {}, late: 0, openAlerts: 0, events: [], connected: false, meta: null, tickAt: { current: 0 }, version: 0, bump: () => {},
+  sim: null, people: [], trucks: [], orders: {}, late: 0, openAlerts: 0, events: [], connected: false, meta: null, tickAt: { current: 0 }, version: 0, bump: () => {}, reloadMeta: () => {},
   control: async () => {}, setSetting: async () => {}, refresh: () => {}, toast: () => {}, tip: () => "",
 };
 const Ctx = createContext<Live>(NONE);
@@ -39,6 +39,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const [toastMsg, setToast] = useState<{ msg: string; bad: boolean } | null>(null);
   const tickAt = useRef(0);
   const [version, setVersion] = useState(0);
+  const reloadMeta = useCallback(() => { api("/api/meta").then(setMeta).catch(() => {}); }, []);
   const bump = useCallback(() => setVersion((n) => n + 1), []);
 
   const apply = useCallback((p: any) => {
@@ -125,7 +126,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const tip = useCallback((term: string) => meta?.glossary?.[term] || "", [meta]);
 
   return (
-    <Ctx.Provider value={{ sim, people, trucks, orders, late, openAlerts, events, connected, tickAt, version, bump, meta, control, setSetting, refresh, toast, tip }}>
+    <Ctx.Provider value={{ sim, people, trucks, orders, late, openAlerts, events, connected, tickAt, version, bump, reloadMeta, meta, control, setSetting, refresh, toast, tip }}>
       {children}
       {toastMsg && <div className={"toast" + (toastMsg.bad ? " bad" : "")} role="status">{toastMsg.msg}</div>}
     </Ctx.Provider>

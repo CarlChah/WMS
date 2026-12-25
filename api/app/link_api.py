@@ -24,6 +24,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import address as A
 from . import auth, config, floor, orders, planner, seed, tenant
 from . import db as dbm
 from . import models as M
@@ -116,7 +117,7 @@ def link_status(cid: int = Depends(by_key), db: Session = Depends(dbm.get_db)):
 
 @open_router.post("/orders")
 def link_order(body: dict = Body(...), cid: int = Depends(by_key)):
-    """``{ref, customer, lines: [{sku, qty}], ship_by?, priority?, ship_to?}``. Sending the same ``ref`` again gives back the first order."""
+    """``{ref, customer, lines: [{sku, qty}], ship_by?, priority?, ship_to?, address?: {street, city, state, zip}}``. Sending the same ``ref`` again gives back the first order."""
     ref = str(body.get("ref") or "")[:60]
     with LOCK, dbm.session_scope() as db:
         if ref:
@@ -310,6 +311,8 @@ def _stop(db: Session, ids: list) -> tuple[M.Customer, list[M.Order]]:
         bad("No such order.", 404)
     if len({o.customer_id for o in os}) > 1:
         bad("One booking goes to one customer.")
+    if len({tuple(A.lines(o.address or {})) for o in os}) > 1:
+        bad("One booking goes to one address.")
     for o in os:
         if o.tms_id:
             bad(f"{o.number} is already booked as {o.tms_ref}.")
@@ -326,7 +329,9 @@ def tms_stops(db: Session = Depends(dbm.get_db)):
     out: dict[int, dict] = {}
     for o, c, d in rows:
         t = out.setdefault(d.id, {"id": d.id, "route": d.route, "leaves": iso(d.leaves), "stops": {}})
-        s = t["stops"].setdefault(c.id, {"customer_id": c.id, "customer": c.name, "city": c.city, "state": c.state, "zip": c.zip, "orders": []})
+        a = A.of(o, c)
+        own = bool(o.address)  # goes somewhere else than this customer's usual place
+        s = t["stops"].setdefault((c.id, *A.lines(a)) if own else c.id, {"id": f"{c.id}-{o.id}" if own else str(c.id), "customer_id": c.id, "customer": o.ship_to if own and o.ship_to else c.name, "city": a.get("city", ""), "state": a.get("state", ""), "zip": a.get("zip", "")[:5], "orders": []})
         s["orders"].append({"id": o.id, "number": o.number})
     return [{**t, "stops": list(t["stops"].values())} for t in out.values()]
 
@@ -346,11 +351,12 @@ def tms_quote(body: dict = Body(...)):
         origin = t.get("origin")
         if not origin:
             bad("Set the ZIP code of this warehouse first, on the Connections screen.")
-        z, cid, name = z or c.zip, c.id, c.name
+        own = (os[0].address or {}).get("zip", "")[:5]
+        z, cid, name = z or own or c.zip, c.id, (os[0].ship_to if os[0].address else "") or c.name
         if not z:
             bad(f"Enter the delivery ZIP code of {name}.")
         due = min(o.due for o in os)
-        remember = z != c.zip
+        remember = z != c.zip and not os[0].address
     if remember:
         with write() as db:
             db.get(M.Customer, cid).zip = z
@@ -387,5 +393,5 @@ def sample_dataset() -> tuple[dict, list[dict]]:
     rows = []
     for n, o in enumerate(seed.day_orders(ds["seed"], config.SIM_START.date(), sk, {s.id: s.pop for s in sk}, cu), 1):
         for s, q in o["lines"]:
-            rows.append({"number": f"S-{10000 + n}", "customer": o["customer"].code, "sku": s.code, "qty": q, "created": o["created"], "ship_to": o.get("ship_to", "")})
+            rows.append({"number": f"S-{10000 + n}", "customer": o["customer"].code, "sku": s.code, "qty": q, "created": o["created"], "ship_to": o.get("ship_to", ""), **(o.get("address") or {})})
     return ds, rows

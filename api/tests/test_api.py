@@ -84,7 +84,7 @@ def test_orders_from_a_file(client):
     assert ok(client.get("/api/orders"))["total"] == n + 2
     again = ok(client.post("/api/data/orders?save=true", content=text))
     assert again["ok"] and again["summary"]["orders"] == 0 and "already here" in again["notes"][0]
-    wrong = ok(client.post("/api/data/orders?save=true", content=f"Order,Customer,SKU,Qty\nY-1,Nobody,{a},2\nY-2,WEB,NOPE,x\n"))
+    wrong = ok(client.post("/api/data/orders?save=true", content=f"Order,Customer,SKU,Qty\nY-1,WEB,NOPE,2\nY-2,WEB,{a},x\n"))
     assert not wrong["ok"] and {e["row"] for e in wrong["errors"]} == {2, 3}
     assert not ok(client.post("/api/data/orders", content=b"\x89PNG\x00\x01"))["ok"]
 
@@ -530,3 +530,44 @@ def test_orders_wait_for_the_truck_of_their_day(client):
         step(client, 720)
         step(client, 720)
         assert ok(client.get("/api/orders?status=all"))["counts"].get("shipped") == day
+
+
+def test_customers_and_addresses(client):
+    c = ok(client.post("/api/customers", json={"name": "Quay Deli", "street": " 5  Pier Road ", "city": "Salem", "state": "Massachusetts", "zip": "1970", "min_shelf_days": 9}))
+    assert (c["street"], c["state"], c["zip"], c["complete"]) == ("5 Pier Road", "MA", "01970", True)
+    assert c["route"] == "Boston stores"  # like the other stores in its state
+    assert client.post("/api/customers", json={"name": "Nowhere", "route": "Moon"}).status_code == 400
+    assert ok(client.patch(f"/api/customers/{c['id']}", json={"priority": 3}))["priority"] == 3
+    k = pick_products(client, 1)[0]
+    o = ok(client.post("/api/orders", json={"customer_id": c["id"], "lines": [{"sku_id": k["id"], "qty": 2}]}))
+    assert ok(client.get(f"/api/orders/{o['id']}"))["address"] == ["5 Pier Road", "Salem, MA 01970"]
+    o = ok(client.post("/api/orders", json={"customer_id": c["id"], "ship_to": "Quay Kiosk", "address": {"street": "9 Dock Street", "city": "Lynn", "state": "ma", "zip": "01901-1234"}, "lines": [{"sku_id": k["id"], "qty": 2}]}))
+    slip = ok(client.get(f"/api/print/slips?ids={o['id']}"))["items"][0]
+    assert (slip["ship_to"], slip["address"]) == ("Quay Kiosk", ["9 Dock Street", "Lynn, MA 01901-1234"])
+    # a shop's file: buyers nobody has seen before, each with an address
+    text = f"Name,Lineitem sku,Lineitem quantity,Shipping Name,Shipping Street,Shipping City,Shipping Province,Shipping Zip\n#77,{k['code']},1,Ann Example,1 Elm Street,Salem,MA,'01970\n"
+    r = ok(client.post("/api/data/orders?save=true", content=text))
+    assert r["saved"] and "Ann Example" in r["notes"][0]
+    o = ok(client.get(f"/api/orders/{r['summary']['rows'][0]['id']}"))
+    assert o["channel"] == "online" and o["address"] == ["1 Elm Street", "Salem, MA 01970"]
+
+
+def test_new_products(client):
+    k = ok(client.post("/api/skus", json={"code": "NEW-1", "name": "Tea tins", "kind": "piece", "per_case": 6, "per_pallet": 600}))
+    assert k["loc"]
+    assert client.post("/api/skus", json={"code": "new-1", "name": "Again"}).status_code == 400
+    ok(client.patch(f"/api/skus/{k['id']}", json={"name": "Tea tins 100 g", "lb": 0.5}))
+    assert ok(client.get(f"/api/skus/{k['id']}"))["lb"] == 0.5
+    text = "SKU,Description,Case pack,Weight\nNEW-1,Tea tins 100 g,12,0.5\nNEW-2,Coffee tins,6,0.9\n"
+    look = ok(client.post("/api/data/records?what=products", content=text))
+    assert (look["summary"]["new"], look["summary"]["changed"], look["saved"]) == (1, 1, False)
+    assert not ok(client.get("/api/skus?q=NEW-2"))
+    assert ok(client.post("/api/data/records?what=products&save=true", content=text))["saved"]
+    new = ok(client.get("/api/skus?q=NEW-2"))[0]
+    # the first delivery comes in, is put away and can be sold
+    ok(client.post("/api/inbound", json={"supplier": "Tea House", "lines": [{"sku_id": new["id"], "qty": 300}]}))
+    ok(client.post("/api/sim/step", json={"minutes": 300}))
+    assert ok(client.get("/api/skus?q=NEW-2"))[0]["on_hand"] > 0
+    bad = ok(client.post("/api/data/records?what=customers&save=true", content="Customer code,Name,Truck route\nX1,Shop one,Moon\n"))
+    assert not bad["ok"] and "Moon" in bad["errors"][0]["message"]
+    assert ok(client.post("/api/data/records?what=customers&save=true", content="Customer code,Name,City\nX1,Shop one,Salem\n"))["summary"]["new"] == 1

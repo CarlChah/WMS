@@ -37,7 +37,7 @@ export default function OrderFile({ onClose }: { onClose: () => void }) {
     <Drawer title="Orders from a file" onClose={onClose} wide>
       <div style={{ display: "grid", gap: 14 }}>
         {!r?.saved && <>
-          <p className="ink2" style={{ margin: 0 }}>A CSV or Excel file with one row for each line of an order: order number, customer, product code and quantity. Ship by, priority and ship to are optional. Orders that are already here are left alone, so sending the same file twice does no harm. <button className="linklike" onClick={example}>Get an example</button></p>
+          <p className="ink2" style={{ margin: 0 }}>A CSV or Excel file with one row for each line of an order: order number, customer, product code and quantity. Ship by, priority and a delivery address are optional. Customers you do not have yet are added. Orders that are already here are left alone, so sending the same file twice does no harm. <button className="linklike" onClick={example}>Get an example</button></p>
           <div className="dropzone" role="button" tabIndex={0} aria-label="Choose a file with orders" onClick={() => input.current?.click()} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) send(f, false); }}>
             <b>{busy ? "Planning with these orders in it" : file ? file.name : "Drop a file here, or click to choose one"}</b><span className="small muted">{file && !busy ? "Drop another file to check that one instead" : "Nothing is saved until you say so"}</span></div>

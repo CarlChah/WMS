@@ -4,6 +4,7 @@ import { PRIORITY, api, fmtT, money, num, span } from "@/lib/api";
 import { useLive } from "@/lib/live";
 import { useDetail } from "./detailctx";
 import { Lines, blank, type Line } from "./pickers";
+import { AddressFields, type Place } from "./records";
 import { Drawer, Kind, useAct } from "./ui";
 
 /** What one order does to the plan: when it is ready, who picks it, and what sharing a trip saves. */
@@ -82,6 +83,7 @@ export default function NewOrder({ onClose }: { onClose: () => void }) {
   const [due, setDue] = useState("");
   const [pr, setPr] = useState("");
   const [note, setNote] = useState("");
+  const [to, setTo] = useState<Place | null>(null);
   const [view, setView] = useState<any>(null);
   const [error, setError] = useState("");
   const [wait, setWait] = useState(false);
@@ -91,9 +93,9 @@ export default function NewOrder({ onClose }: { onClose: () => void }) {
   const body = useMemo(() => {
     const ls = lines.filter((l) => l.sku && Number(l.qty) > 0).map((l) => ({ sku_id: l.sku!.id, qty: Math.round(Number(l.qty)) }));
     if (!cust || !ls.length) return null;
-    return { customer_id: Number(cust), lines: ls, ...(due ? { ship_by: due } : {}), ...(pr ? { priority: Number(pr) } : {}), ...(note ? { note } : {}) };
-  }, [cust, lines, due, pr, note]);
-  const key = body ? JSON.stringify({ ...body, note: "" }) : "";
+    return { customer_id: Number(cust), lines: ls, ...(due ? { ship_by: due } : {}), ...(pr ? { priority: Number(pr) } : {}), ...(note ? { note } : {}), ...(to ? { ship_to: to.ship_to, address: to } : {}) };
+  }, [cust, lines, due, pr, note, to]);
+  const key = body ? JSON.stringify({ ...body, note: "", ship_to: "", address: null }) : "";
   useEffect(() => {
     if (!key) {
       setView(null);
@@ -116,7 +118,7 @@ export default function NewOrder({ onClose }: { onClose: () => void }) {
       <Impact r={done} title="The plan with this order" />
       <div className="row wrap mt">
         <button className="btn primary" onClick={() => { onClose(); open("order", done.id); }}>Open the order</button>
-        <button className="btn" onClick={() => { setDone(null); setView(null); setLines([blank()]); setNote(""); }}>Add another</button>
+        <button className="btn" onClick={() => { setDone(null); setView(null); setLines([blank()]); setNote(""); setTo(null); }}>Add another</button>
       </div>
     </Drawer>
   );
@@ -137,6 +139,8 @@ export default function NewOrder({ onClose }: { onClose: () => void }) {
         </div>
         <div><div className="eyebrow" style={{ marginBottom: 6 }}>Products</div><Lines lines={lines} onChange={setLines} unit="Quantity" /></div>
         <Paste onLines={(l) => setLines([...lines.filter((x) => x.sku), ...l])} />
+        {to ? <div><div className="eyebrow" style={{ marginBottom: 6 }}>Deliver to</div><AddressFields value={to} onChange={setTo} name /><button type="button" className="btn sm mt" onClick={() => setTo(null)}>Use the customer's own address</button></div>
+          : <div><button type="button" className="btn sm" onClick={() => setTo({ ship_to: "", street: "", city: "", state: "", zip: "" })}>Deliver to another address</button></div>}
         <label className="field"><span>Note for packing (optional)</span><input type="text" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         {error && <div className="note bad">{error}</div>}
         {view ? <div style={{ opacity: wait ? 0.55 : 1 }}><Impact r={view} title="If you add this order now" /></div>

@@ -91,6 +91,13 @@ ROUTES = [  # the trucks of every day
 ]
 STORE_ROUTE = {"NH": "North stores", "ME": "North stores", "VT": "North stores", "MA": "Boston stores", "RI": "South stores", "CT": "South stores", "NY": "West stores"}
 
+STREETS = ["Mill Street", "Harbor Road", "Station Avenue", "Orchard Lane", "Commerce Way", "Elm Street", "Bridge Street", "Quarry Road", "Meadow Drive", "Foundry Street", "Park Avenue"]
+
+
+def _address(n: int, town: str, state: str) -> dict:
+    """A made-up street in a real town."""
+    return {"street": f"{(n * 37) % 480 + 2} {STREETS[n % len(STREETS)]}", "city": town, "state": state, "zip": ZIPS[town]}
+
 
 def _products(r: random.Random) -> list[dict]:
     out = []
@@ -226,10 +233,10 @@ def generate(seed: int | None = None) -> dict:
             route = "West stores"
         ch = chains[i % 4]
         customers.append({"code": f"S{i + 1:03d}", "name": f"{ch} {town}{' ' + str(i // len(TOWNS) + 1) if i >= len(TOWNS) else ''}", "channel": "store", "priority": 3 if ch == "Greenleaf Market" else 2 if ch == "Corner Pantry" else 1,
-                          "min_shelf_days": 7, "route": route, "city": town, "state": state, "zip": ZIPS[town]})
+                          "min_shelf_days": 7, "route": route, **_address(i, town, state)})
     for i, nm in enumerate(["Atlantic Foodservice", "Bluebird Hotels", "Campus Dining Group", "Harborview Hospital", "Metro Office Supply", "New England Vending", "Old Mill Restaurants", "Pinecrest Schools"]):
         town, state = TOWNS[(i * 5) % len(TOWNS)]
-        customers.append({"code": f"W{i + 1:03d}", "name": nm, "channel": "wholesale", "priority": 3 if i in (0, 3) else 2 if i % 2 else 1, "min_shelf_days": 10, "route": "Wholesale", "city": town, "state": state, "zip": ZIPS[town]})
+        customers.append({"code": f"W{i + 1:03d}", "name": nm, "channel": "wholesale", "priority": 3 if i in (0, 3) else 2 if i % 2 else 1, "min_shelf_days": 10, "route": "Wholesale", **_address(i + 60, town, state)})
     customers.append({"code": "WEB", "name": "Online shop", "channel": "online", "priority": 1, "min_shelf_days": 60, "route": "Parcel", "city": "", "state": ""})
     customers.append({"code": "WEBX", "name": "Online shop, express", "channel": "online", "priority": 2, "min_shelf_days": 60, "route": "Parcel", "city": "", "state": ""})
     crew = [(["lift", "dock", "count"], 360, 870), (["lift", "dock", "case"], 360, 870), (["lift", "count", "case"], 660, 1200), (["dock", "lift", "case"], 360, 870), (["dock", "pack", "case"], 660, 1200),
@@ -289,7 +296,7 @@ def day_orders(seed: int, day: date, skus: list, pop: dict[int, float], customer
             if nxt not in items:
                 items.append(nxt)
         out.append({"customer": web[-1] if len(web) > 1 and r.random() < 0.12 else web[0], "created": mid + timedelta(minutes=h * 60 + r.randint(0, 59)), "lines": [(s, _qty(r, s, "online")) for s in items],
-                    "ship_to": f"{r.choice(FIRST)} {r.choice(LAST)[0]}., {r.choice(TOWNS)[0]}"})
+                    "ship_to": f"{r.choice(FIRST)} {r.choice(LAST)}", "address": _address(len(out) * 7 + day.day, *r.choice(TOWNS))})
     out.sort(key=lambda o: o["created"])
     return out
 

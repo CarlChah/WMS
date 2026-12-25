@@ -18,6 +18,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from . import address as A
 from . import intake, rules, seed
 
 MAX_BYTES = 12 * 1024 * 1024
@@ -68,6 +69,7 @@ SHEETS: dict[str, tuple[str, list[Col]]] = {
         C("created", "Ordered at", "datetime", False, "When the order came in. Later times show up as the clock gets there. Empty: known from the start.", "2027-01-11 05:30", also=("order date", "created", "date")),
         C("ship_by", "Ship by", "datetime", False, "The latest time it may leave. Empty: the next truck of the customer's route.", "2027-01-11 15:00", also=("due", "ship date", "due date")),
         C("priority", "Priority", "int", False, "1 standard, 2 preferred, 3 key account.", 1, lo=1, hi=3), C("ship_to", "Ship to", "text", False, "Name on the label.", ""),
+        C("street", "Street", "text", False, "The address, when it is not the customer's usual one.", "", also=("address", "street address", "address 1", "address line 1")), C("city", "City", "text", False, "", ""), C("state", "State", "text", False, "", ""), C("zip", "ZIP code", "text", False, "", "", also=("zip", "zipcode", "postal code")),
         C("name", "Product name", "text", False, "Only read when the product is not on the Products sheet.", "")]),
     "Stock": ("What is in the building now, by location. Leave it out if the Products sheet has the quantities.", [
         C("sku", "Product code", "text", True, "", "A-100", also=("sku", "item", "product")), C("location", "Location", "text", True, "A code from the Locations sheet.", "A01-01-2", also=("bin", "slot")), C("qty", "Quantity", "int", True, "", 60, also=("qty", "units"), lo=0, hi=1e7),
@@ -81,8 +83,8 @@ SHEETS: dict[str, tuple[str, list[Col]]] = {
     "Customers": ("Who you ship to. Leave it out and the names on the orders are used.", [
         C("code", "Customer code", "text", True, "", "C-01", also=("code", "customer")), C("name", "Name", "text", True, "", "Corner Pantry Lowell", also=("customer name",)), C("channel", "Type", "choice", False, "online orders ship as parcels.", "store", ("store", "wholesale", "online")),
         C("priority", "Priority", "int", False, "1 standard, 2 preferred, 3 key account.", 1, lo=1, hi=3), C("route", "Truck route", "text", False, "A route from the Trucks sheet.", "North", also=("route",)), C("min_shelf_days", "Min days left", "int", False, "Refuses stock with fewer days before it expires.", 10, lo=0, hi=5000),
-        C("city", "City", "text", False, "", "Lowell"), C("state", "State", "text", False, "", "MA"),
-        C("zip", "ZIP code", "text", False, "Needed only to book trucks in the TMS.", "01852", also=("zip", "zipcode", "postal code"))]),
+        C("street", "Street", "text", False, "Printed on shipping labels.", "12 Mill Street", also=("address", "street address", "address 1", "address line 1")), C("city", "City", "text", False, "", "Lowell"), C("state", "State", "text", False, "", "MA"),
+        C("zip", "ZIP code", "text", False, "For labels, and to book trucks in the TMS.", "01852", also=("zip", "zipcode", "postal code"))]),
     "Trucks": ("When trucks leave. Leave it out for a noon and a five o'clock truck, and a parcel pickup at five.", [
         C("route", "Route", "text", True, "", "North"), C("times", "Leaves at", "text", True, "One or more times, with commas.", "10:30, 15:00", also=("times", "departure", "departure times")), C("carrier", "Carrier", "text", False, "", "GehirnTruckOp"),
         C("kind", "Type", "choice", False, "", "truck", ("truck", "parcel")), C("days", "Days", "text", False, "Empty: every day. Else for example Mon, Tue, Fri.", "")]),
@@ -98,10 +100,7 @@ SHEETS: dict[str, tuple[str, list[Col]]] = {
 EXTRA_RULES = {"company": "Name of the warehouse", "start": "First morning, for example 2027-01-11 06:00. Empty: the day of the first order."}
 
 
-def _zip(v) -> str:
-    """Excel turns 01852 into the number 1852; put the zero back."""
-    z = str(v or "").strip().split("-")[0].split(".")[0]
-    return z.zfill(5)[:10] if z.isdigit() else z[:10]
+ORDER_WIDE = ("customer", "created", "ship_by", "ship_to", *A.FIELDS)  # the same for every line of an order
 
 
 def spec() -> list[dict]:
@@ -118,6 +117,7 @@ class Report:
     tables: list[dict] = field(default_factory=list)  # how the file was understood
     labels: dict[str, str] = field(default_factory=dict)  # our sheet -> what the person calls it
     heads: dict[tuple[str, str], str] = field(default_factory=dict)
+    shop: bool = False  # the orders come from an online shop
 
     def err(self, sheet: str, row: int | None, column: str | None, message: str) -> None:
         self.n += 1
@@ -227,7 +227,7 @@ def _rows(t: intake.Table, rep: Report) -> list[dict]:
         for c in cols:
             v = r[at[c.key]] if c.key in at and at[c.key] < len(r) else None
             if v is None or str(v).strip() == "":
-                if name == "Orders" and (up := last.get(str(d.get("number", ""))) or {}).get(c.key) is not None and c.key in ("customer", "created", "ship_by", "ship_to"):
+                if name == "Orders" and (up := last.get(str(d.get("number", ""))) or {}).get(c.key) is not None and c.key in ORDER_WIDE:
                     d[c.key] = up[c.key]  # exports often name the customer on the first line of an order only
                 elif c.need and (name, c.key) not in GUESSED:
                     rep.err(name, n, c.name, "This cell is empty.")
@@ -242,6 +242,11 @@ def _rows(t: intake.Table, rep: Report) -> list[dict]:
     return out
 
 
+def from_shop(ts: list[intake.Table]) -> bool:
+    """Orders exported by an online shop: its customers get parcels."""
+    return any(intake.key(h).startswith("lineitem") for t in ts if t.sheet == "Orders" for h in t.head)
+
+
 def read_orders(data: bytes, filename: str = "") -> tuple[list[dict], Report]:
     """The rows of an order file: CSV, or the sheet of an Excel file that looks like orders."""
     rep = Report()
@@ -253,12 +258,30 @@ def read_orders(data: bytes, filename: str = "") -> tuple[list[dict], Report]:
             t = ts[0]
             intake._take(t, "Orders", SHEETS, None)
         rows = _rows(t, rep)
+        rep.shop = from_shop([t])
     except Exception:
         rep.err("file", None, None, "This file cannot be read. Save it as .csv or .xlsx and try again.")
         return [], rep
     if not rows and not rep.n:
         rep.err("Orders", None, None, "There are no orders in this file.")
     return rows, rep
+
+
+def read_records(data: bytes, filename: str = "", want: str = "") -> tuple[dict[str, list[dict]], Report]:
+    """Products or customers from a file, to add to a warehouse that is running."""
+    rep = Report()
+    try:
+        ts = intake.tables(data, None, filename)
+        intake.understand(ts, {want: SHEETS[want]}, {})
+        if not any(t.sheet for t in ts):
+            intake._take(ts[0], want, SHEETS, None)
+        got = {t.sheet: _rows(t, rep) for t in ts if t.sheet}
+    except Exception:
+        rep.err("file", None, None, "This file cannot be read. Save it as .csv or .xlsx and try again.")
+        return {}, rep
+    if not rep.n and not got.get(want):
+        rep.err(want, None, None, "There are no rows in this file.")
+    return got, rep
 
 
 def read_workbook(data: bytes, filename: str = "", parts: list[dict] | None = None, match: dict | None = None, company: str = "") -> tuple[dict | None, dict]:
@@ -279,7 +302,7 @@ def read_workbook(data: bytes, filename: str = "", parts: list[dict] | None = No
     if rep.n:
         return None, rep.out()
     _fill_in(got, rep)
-    ds = build(got, rep, company or filename)
+    ds = build(got, rep, company or filename, from_shop(ts))
     return (ds if rep.n == 0 else None), rep.out()
 
 
@@ -303,6 +326,11 @@ def _fill_in(got: dict[str, list[dict]], rep: Report) -> None:
         note(f"{len(new)} product{'s' if len(new) != 1 else ''} on the orders {'are' if len(new) != 1 else 'is'} not on your product list and {'were' if len(new) != 1 else 'was'} added with standard sizes: {names}{' and more' if len(new) > 5 else ''}. Check them for typing errors.")
     elif new:
         note(f"No product list was given: the products on the orders are used ({len(new)}), with standard sizes and some stock of each.")
+    _complete(prods, note)
+
+
+def _complete(prods: list[dict], note) -> None:
+    """How a product is picked and how many fit on a pallet, when the list does not say."""
     kinds = pallets = 0
     for p in prods:
         if "name" not in p:
@@ -325,6 +353,12 @@ def _fill_in(got: dict[str, list[dict]], rep: Report) -> None:
         note(f"Units on a pallet were estimated for {'all' if pallets == len(prods) else pallets} products from their size and weight, or a usual number where those are missing. Add a column 'Units on a pallet' for better putaway and refills.")
 
 
+def own_address(o: dict) -> dict:
+    """The address on an order, as fields of a customer that is made from it."""
+    a = A.clean(o)
+    return {"street": a.get("street", ""), "city": a.get("city", ""), "state": a.get("state", "")[:4], "zip": a.get("zip", "").split("-")[0][:10]}
+
+
 def _codes(rows: list[dict], key: str, sheet: str, label: str, rep: Report) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for r in rows:
@@ -336,7 +370,24 @@ def _codes(rows: list[dict], key: str, sheet: str, label: str, rep: Report) -> d
     return out
 
 
-def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict | None:
+def product(p: dict, u: float, ln: float, rep: Report) -> dict:
+    """A product as it is stored, from one row of the Products sheet. ``u`` units and ``ln`` order lines a day; what is missing gets a usual value."""
+    case = p["kind"] == "case"
+    kind = "case" if case else "each"
+    per_case = 1 if case else p.get("per_case", 1)
+    ln = ln or (min(u, max(0.2, u / (4 if case else 2))) if u else 0.0)
+    cap = p.get("face_max") or (max(1, int(1.5 * p["per_pallet"])) if case else max(per_case, min(p["per_pallet"], max(per_case * 4, int(u * 1.5) // per_case * per_case))))
+    mn = p.get("face_min", max(per_case, int(cap * 0.3)))
+    if mn >= cap:
+        rep.err("Products", p.get("_row"), "Refill at", "The refill level must be below what the pick location holds.")
+    return {"code": p["code"], "name": p["name"], "family": p.get("family", ""), "kind": kind, "zone": p.get("zone", "ambient"), "hazmat": p.get("hazmat", False), "per_case": per_case, "per_pallet": p["per_pallet"],
+            "l_in": p.get("l_in", 15.0 if case else 7.0), "w_in": p.get("w_in", 11.0 if case else 4.0), "h_in": p.get("h_in", 9.0 if case else 2.5), "lb": p.get("lb", 18.0 if case else 0.8), "pallet_in": 52.0,
+            "value": p.get("value", 15.0 if case else 8.0), "shelf_days": p.get("shelf_days", 0), "supplier": p.get("supplier", ""), "lead_days": p.get("lead_days", 3.0), "face_min": mn, "face_max": cap,
+            "units_day": round(u, 2), "lines_day": round(ln, 2), "history": [round(u)] * 14 if u >= 1 else []}
+
+
+def build(got: dict[str, list[dict]], rep: Report, filename: str = "", shop: bool = False) -> dict | None:
+    """``shop``: the orders come from an online shop, so customers seen only there get parcels."""
     note = rep.notes.append
     # -- rules
     settings, company, start = {"sample_feed": False}, "", None
@@ -364,8 +415,8 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
         o = orders.setdefault(k, {"number": r["number"], "customer": r["customer"], "created": None, "ship_by": None, "priority": None, "ship_to": "", "lines": {}, "_row": r["_row"]})
         if str(o["customer"]).lower() != str(r["customer"]).lower():
             rep.err("Orders", r["_row"], "Customer", f"Order {r['number']} has another customer on row {o['_row']}.")
-        for f in ("created", "ship_by", "priority", "ship_to"):
-            o[f] = o[f] or r.get(f)
+        for f in ("created", "ship_by", "priority", "ship_to", *A.FIELDS):
+            o[f] = o.get(f) or r.get(f)
         code = prods[str(r["sku"]).lower()]["code"]
         o["lines"][code] = o["lines"].get(code, 0) + r["qty"]
     if start is None:
@@ -409,7 +460,7 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
         want = str(r.get("route") or "").lower()
         if want and want not in rname:
             rep.err("Customers", r["_row"], "Truck route", f"{r['route']} is not on the Trucks sheet.")
-        c = {"code": r["code"], "name": r["name"], "channel": ch, "priority": r.get("priority", 1), "route": rname.get(want) or (parcel if ch == "online" else truck), "min_shelf_days": r.get("min_shelf_days", 0), "city": r.get("city", ""), "state": str(r.get("state", ""))[:4], "zip": _zip(r.get("zip", ""))}
+        c = {"code": r["code"], "name": r["name"], "channel": ch, "priority": r.get("priority", 1), "route": rname.get(want) or (parcel if ch == "online" else truck), "min_shelf_days": r.get("min_shelf_days", 0), "street": r.get("street", ""), "city": r.get("city", ""), "state": str(r.get("state", ""))[:4], "zip": A.zip_code(r.get("zip", "")).split("-")[0][:10]}
         clist.append(c)
         by_name[str(r["code"]).lower()] = by_name[str(r["name"]).lower()] = c["code"]
     made = 0
@@ -418,7 +469,7 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
         if k not in by_name:
             made += 1
             code = f"C{made:04d}"
-            clist.append({"code": code, "name": str(o["customer"])[:120], "channel": "store", "priority": 1, "route": truck, "min_shelf_days": 0, "city": "", "state": ""})
+            clist.append({"code": code, "name": str(o["customer"])[:120], "channel": "online" if shop else "store", "priority": 1, "route": parcel if shop else truck, "min_shelf_days": 0, **own_address(o)})
             by_name[k] = code
         o["customer"] = by_name[k]
     if made and "Customers" in got:
@@ -464,18 +515,9 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
             lines_[c] += 1
     skus = []
     for p in prods.values():
-        kind = "case" if p["kind"] == "case" else "each"
-        per_case = p.get("per_case", 1) if kind == "each" else 1
         u = p.get("units_day", units[p["code"]] / days)
-        ln = lines_[p["code"]] / days or (min(u, max(0.2, u / (4 if kind == "case" else 2))) if u else 0.0)
-        cap = p.get("face_max") or (max(1, int(1.5 * p["per_pallet"])) if kind == "case" else max(per_case, min(p["per_pallet"], max(per_case * 4, int(u * 1.5) // per_case * per_case))))
-        mn = p.get("face_min", max(per_case, int(cap * 0.3)))
-        if mn >= cap:
-            rep.err("Products", p["_row"], "Refill at", "The refill level must be below what the pick location holds.")
-        case = kind == "case"
-        skus.append({"code": p["code"], "name": p["name"], "family": p.get("family", ""), "kind": kind, "zone": p.get("zone", "ambient"), "hazmat": p.get("hazmat", False), "per_case": per_case, "per_pallet": p["per_pallet"], "l_in": p.get("l_in", 15.0 if case else 7.0), "w_in": p.get("w_in", 11.0 if case else 4.0),
-                     "h_in": p.get("h_in", 9.0 if case else 2.5), "lb": p.get("lb", 18.0 if case else 0.8), "pallet_in": 52.0, "value": p.get("value", 15.0 if case else 8.0), "shelf_days": p.get("shelf_days", 0), "supplier": p.get("supplier", ""), "lead_days": p.get("lead_days", 3.0), "face_min": mn, "face_max": cap, "units_day": round(u, 2),
-                     "lines_day": round(ln, 2), "history": [round(u)] * 14 if u >= 1 else [], "_loc": p.get("loc"), "_hand": p.get("on_hand"), "_row": p["_row"]})
+        k = product(p, u, lines_[p["code"]] / days, rep)
+        skus.append({**k, "_loc": p.get("loc"), "_hand": p.get("on_hand"), "_row": p["_row"]})
     # -- building
     stock_in = got.get("Stock", [])
     pallets = sum(math.ceil((s["_hand"] or 0) / s["per_pallet"]) for s in skus) if not stock_in else sum(math.ceil(r["qty"] / prods[str(r["sku"]).lower()]["per_pallet"]) for r in stock_in if str(r["sku"]).lower() in prods)
@@ -583,7 +625,7 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
                 t["lines"].append({"sku": s["code"], "qty": q, "pallets": n, "lot": r.get("lot", ""), "expiry": r["expiry"].isoformat() if r.get("expiry") else None})
     if rep.n:
         return None
-    os = [{"number": o["number"], "customer": o["customer"], "created": o["created"].isoformat(), "ship_by": o["ship_by"].isoformat() if o["ship_by"] else None, "priority": o["priority"], "ship_to": o["ship_to"] or "", "lines": [[c, q] for c, q in o["lines"].items()]} for o in orders.values()]
+    os = [{"number": o["number"], "customer": o["customer"], "created": o["created"].isoformat(), "ship_by": o["ship_by"].isoformat() if o["ship_by"] else None, "priority": o["priority"], "ship_to": o["ship_to"] or "", "address": A.clean(o), "lines": [[c, q] for c, q in o["lines"].items()]} for o in orders.values()]
     tot = sum(s["lines_day"] for s in skus) or 1.0
     for s in skus:
         s["pop"] = round(s["lines_day"] / tot, 7)
@@ -700,8 +742,8 @@ def template_bytes() -> bytes:
     _sheet(wb, "Products", [dict(zip(keys, p)) for p in prods])
     lines = [("SO-1001", "C-01", "A-100", 6), ("SO-1001", "C-01", "A-200", 4), ("SO-1001", "C-01", "B-100", 10), ("SO-1002", "C-02", "A-110", 60), ("SO-1002", "C-02", "A-300", 8), ("SO-1003", "C-03", "A-210", 5), ("SO-1003", "C-03", "A-100", 3), ("WEB-1", "C-04", "B-100", 1), ("WEB-1", "C-04", "B-200", 2), ("WEB-2", "C-04", "B-110", 1), ("WEB-3", "C-04", "B-200", 1), ("WEB-3", "C-04", "B-110", 2)]
     _sheet(wb, "Orders", [{"number": n, "customer": c, "sku": s, "qty": q, "created": d + timedelta(hours=8 if n == "WEB-3" else 5)} for n, c, s, q in lines])
-    _sheet(wb, "Customers", [{"code": "C-01", "name": "Corner Pantry Lowell", "channel": "store", "priority": 2, "route": "North", "min_shelf_days": 10, "city": "Lowell", "state": "MA", "zip": "01852"}, {"code": "C-02", "name": "Campus Dining", "channel": "wholesale", "priority": 3, "route": "South", "min_shelf_days": 14, "city": "Providence", "state": "RI", "zip": "02903"},
-                             {"code": "C-03", "name": "Village Grocer Nashua", "channel": "store", "priority": 1, "route": "North", "city": "Nashua", "state": "NH", "zip": "03060"}, {"code": "C-04", "name": "Online shop", "channel": "online", "priority": 1, "route": "Parcel"}])
+    _sheet(wb, "Customers", [{"code": "C-01", "name": "Corner Pantry Lowell", "channel": "store", "priority": 2, "route": "North", "min_shelf_days": 10, "street": "12 Mill Street", "city": "Lowell", "state": "MA", "zip": "01852"}, {"code": "C-02", "name": "Campus Dining", "channel": "wholesale", "priority": 3, "route": "South", "min_shelf_days": 14, "city": "Providence", "state": "RI", "zip": "02903"},
+                             {"code": "C-03", "name": "Village Grocer Nashua", "channel": "store", "priority": 1, "route": "North", "street": "301 Station Avenue", "city": "Nashua", "state": "NH", "zip": "03060"}, {"code": "C-04", "name": "Online shop", "channel": "online", "priority": 1, "route": "Parcel"}])
     _sheet(wb, "Trucks", [{"route": "North", "times": "11:00", "carrier": "GehirnTruckOp", "kind": "truck"}, {"route": "South", "times": "13:30", "carrier": "GehirnTruckOp", "kind": "truck"}, {"route": "Parcel", "times": "12:30, 17:00", "carrier": "Parcel carrier", "kind": "parcel"}])
     _sheet(wb, "People", [{"code": "W01", "name": "Maya Torres", "skills": "lift, receiving, count", "shift_start": "06:00", "shift_end": "14:30", "wage": 29}, {"code": "W02", "name": "Dan Brooks", "skills": "receiving, lift, case", "shift_start": "06:00", "shift_end": "14:30", "wage": 27}, {"code": "W03", "name": "Tom Murphy", "skills": "case, piece", "shift_start": "06:00", "shift_end": "14:30", "wage": 26},
                           {"code": "W04", "name": "Ivy Chen", "skills": "piece, pack", "shift_start": "09:00", "shift_end": "17:30", "wage": 26}])

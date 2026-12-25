@@ -67,7 +67,7 @@ function Slip({ o, site }: { o: any; site: string }) {
       <header><div><h1>Packing slip</h1><p>From {site}</p></div><Bars code={o.number} /></header>
       {!o.packed && <p className="draft">Draft. This order is not packed yet, so quantities can still change.</p>}
       <dl>
-        <div><dt>Ship to</dt><dd>{o.ship_to}{o.place && <><br />{o.place}</>}</dd></div>
+        <div><dt>Ship to</dt><dd>{o.ship_to}{o.address.map((x: string) => <span key={x}><br />{x}</span>)}</dd></div>
         <div><dt>Your reference</dt><dd>{o.ref || "None"}</dd></div>
         <div><dt>Leaves</dt><dd>{fmtT(o.leaves)}{o.carrier && <><br />{o.carrier}</>}</dd></div>
         {o.packed && <div><dt>Goes out as</dt><dd>{[o.pallets && `${o.pallets} pallet${o.pallets > 1 ? "s" : ""}`, o.boxes && `${o.boxes} box${o.boxes > 1 ? "es" : ""}`].filter(Boolean).join(", ") || "Loose"}</dd></div>}
@@ -85,7 +85,7 @@ function Slip({ o, site }: { o: any; site: string }) {
 const Label = ({ o, site }: { o: any; site: string }) => (
   <section className="label">
     <div className="from"><span>From {site}</span><span>{o.carrier}</span></div>
-    <div className="to"><small>Ship to</small><b>{o.ship_to}</b><span>{o.place}</span></div>
+    <div className="to"><small>Ship to</small><b>{o.ship_to}</b>{o.address.map((x: string) => <span key={x}>{x}</span>)}</div>
     <div className="route"><div><small>Route</small><b>{o.route}</b></div><div><small>Leaves</small><b>{fmtT(o.leaves)}</b></div></div>
     <div className="count"><b>{o.what} {o.n} of {o.of}</b><span>{o.detail}</span></div>
     {o.ref && <div className="ref">Reference {o.ref}</div>}

@@ -257,6 +257,7 @@ class Customer(Owned, Base):
     priority: Mapped[int] = _i(1)  # 1 standard, 2 preferred, 3 key account
     min_shelf_days: Mapped[int] = _i()  # refuses stock with fewer days left
     route: Mapped[str] = _s(40)  # the truck it usually ships on
+    street: Mapped[str] = _s(160)
     city: Mapped[str] = _s(80)
     state: Mapped[str] = _s(4)
     zip: Mapped[str] = _s(10)  # where it is delivered: the TMS prices by ZIP code
@@ -286,6 +287,7 @@ class Order(Owned, Base):
     number: Mapped[str] = mapped_column(String(40), index=True)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id"), index=True)
     ship_to: Mapped[str] = _s(120)
+    address: Mapped[dict] = mapped_column(JSON, default=dict)  # street, city, state, zip when it is not the customer's own
     priority: Mapped[int] = _i(1)
     # future (not known yet) | open | working (released to the floor) | packed | shipped | hold | cancelled
     status: Mapped[str] = _s(10, "open")

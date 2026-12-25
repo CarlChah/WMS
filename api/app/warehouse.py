@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
+from . import address as A
 from . import config, seed, tenant, world
 from . import models as M
 from . import services as S
@@ -114,7 +115,7 @@ def load(db: Session, ds: dict) -> M.Company:
     skus = {s.code: s for s in db.scalars(select(M.Sku))}
     for o in ds.get("orders") or []:
         ops.add_order(db, custs[o["customer"]], [(skus[s], q) for s, q in o["lines"]], created=_dt(o["created"]), number=o.get("number"), due=_dt(o.get("ship_by")), priority=o.get("priority"),
-                      ship_to=o.get("ship_to") or "", source="upload")
+                      ship_to=o.get("ship_to") or "", source="upload", address=o.get("address"))
     for t in ds.get("inbound") or []:
         appt = _dt(t["appt"])
         lines = [{**l, "sku_id": skus[l["sku"]].id} for l in t["lines"]]

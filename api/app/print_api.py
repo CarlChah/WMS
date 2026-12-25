@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import address as A
 from . import db as dbm
 from . import models as M
 from . import services as S
@@ -72,7 +73,7 @@ def _head(db: Session, orders: list[M.Order]) -> dict[int, dict]:
     out = {}
     for o in orders:
         c, d = cust[o.customer_id], dep.get(o.departure_id)
-        out[o.id] = {"id": o.id, "number": o.number, "ref": o.ref, "note": o.note, "customer": c.name, "ship_to": o.ship_to or c.name, "place": " ".join(x for x in (f"{c.city}, {c.state}" if c.city and c.state else c.city or c.state, c.zip) if x),
+        out[o.id] = {"id": o.id, "number": o.number, "ref": o.ref, "note": o.note, "customer": c.name, "ship_to": o.ship_to or c.name, "address": A.lines(a := A.of(o, c)), "street_missing": not A.complete(a),
                      "route": d.route if d else "", "carrier": d.carrier if d else "", "leaves": iso(o.due), "packed": o.status in ("packed", "loaded", "shipped")}
     return out
 

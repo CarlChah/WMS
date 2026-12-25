@@ -13,22 +13,22 @@ function Departure({ d, onDone }: { d: any; onDone: () => void }) {
   const [zip, setZip] = useState<Record<number, string>>({});
   const [step, setStep] = useState("");
   const ids = (s: any) => s.orders.map((o: any) => o.id);
-  const price = async (s: any) => { const r = await run("/api/tms/quote", { order_ids: ids(s), zip: zip[s.customer_id] || "" }); if (r) setQ((x) => ({ ...x, [s.customer_id]: { ...r, n: s.orders.length, pick: r.options[0]?.key } })); return r; };
-  const book = async (s: any, quiet = false) => { const x = q[s.customer_id]; return run("/api/tms/book", { order_ids: ids(s), quote_id: x.quote_id, option: x.pick }, quiet ? undefined : (r) => `Booked as ${r.tms_ref}, ${money(r.price)}.`); };
-  const known = (s: any) => q[s.customer_id]?.n === s.orders.length && q[s.customer_id];
+  const price = async (s: any) => { const r = await run("/api/tms/quote", { order_ids: ids(s), zip: zip[s.id] || "" }); if (r) setQ((x) => ({ ...x, [s.id]: { ...r, n: s.orders.length, pick: r.options[0]?.key } })); return r; };
+  const book = async (s: any, quiet = false) => { const x = q[s.id]; return run("/api/tms/book", { order_ids: ids(s), quote_id: x.quote_id, option: x.pick }, quiet ? undefined : (r) => `Booked as ${r.tms_ref}, ${money(r.price)}.`); };
+  const known = (s: any) => q[s.id]?.n === s.orders.length && q[s.id];
   const ready = d.stops.filter(known);
-  const total = ready.reduce((a: number, s: any) => a + (q[s.customer_id].options.find((o: any) => o.key === q[s.customer_id].pick)?.total || 0), 0);
+  const total = ready.reduce((a: number, s: any) => a + (q[s.id].options.find((o: any) => o.key === q[s.id].pick)?.total || 0), 0);
   const all = async (what: string, list: any[], f: (s: any) => Promise<any>) => { for (const [i, s] of list.entries()) { setStep(`${what} ${i + 1} of ${list.length}`); if (!(await f(s))) break; } setStep(""); onDone(); };
-  const open = d.stops.filter((s: any) => !known(s) && (s.zip || zip[s.customer_id]));
+  const open = d.stops.filter((s: any) => !known(s) && (s.zip || zip[s.id]));
   return (
     <Panel title={`${d.route}, ${fmtT(d.leaves)}`} tight side={step ? <span className="muted small">{step}</span> : <span className="row">
       {open.length > 0 && <button className="btn sm" disabled={busy} onClick={() => all("Pricing", open, price)}>Price {open.length === 1 ? "the stop" : `all ${open.length} stops`}</button>}
       {ready.length > 0 && <button className="btn sm primary" disabled={busy} onClick={() => window.confirm(`Book ${ready.length} shipment${ready.length > 1 ? "s" : ""} for ${money(total)}?`) && all("Booking", ready, (s) => book(s, true))}>Book {ready.length} for {money(total)}</button>}</span>}>
       <table><thead><tr><th>Stop</th><th>Orders</th><th>Service</th><th className="num">Price</th><th /></tr></thead><tbody>{d.stops.map((s: any) => { const x = known(s); const o = x && x.options.find((k: any) => k.key === x.pick); return (
-        <tr key={s.customer_id}><td>{s.customer}<div className="muted tiny">{s.city && `${s.city} ${s.state} `}{s.zip || <input type="text" inputMode="numeric" maxLength={5} placeholder="ZIP code" aria-label={`ZIP code of ${s.customer}`} style={{ width: 100 }} value={zip[s.customer_id] || ""} onChange={(e) => setZip({ ...zip, [s.customer_id]: e.target.value })} />}</div></td>
+        <tr key={s.id}><td>{s.customer}<div className="muted tiny">{s.city && `${s.city} ${s.state} `}{s.zip || <input type="text" inputMode="numeric" maxLength={5} placeholder="ZIP code" aria-label={`ZIP code of ${s.customer}`} style={{ width: 100 }} value={zip[s.id] || ""} onChange={(e) => setZip({ ...zip, [s.id]: e.target.value })} />}</div></td>
           <td><Open kind="order" id={s.orders[0].id}>{names(s.orders)}</Open>{x && <div className="muted tiny">{num(x.weight)} lb, {x.pallets} pallet{x.pallets > 1 ? "s" : ""}</div>}</td>
-          <td>{x ? <><select className="pillsel" aria-label="Service" value={x.pick} onChange={(e) => setQ({ ...q, [s.customer_id]: { ...x, pick: e.target.value } })}>{x.options.map((k: any) => <option key={k.key} value={k.key}>{label(k)}, {money(k.total)}</option>)}</select><div className="muted tiny">there by {fmtT(o.delivery_close)}{x.moved && `, picked up ${fmtT(x.pickup)}`}</div></> : <span className="muted">not priced</span>}</td>
-          <td className="num">{o ? money(o.total) : ""}</td><td className="right">{x ? <button className="btn sm primary" disabled={busy || !!step} onClick={async () => { if (await book(s)) onDone(); }}>Book</button> : <button className="btn sm" disabled={busy || !!step || !(s.zip || zip[s.customer_id])} onClick={() => price(s)}>Price</button>}</td></tr>); })}</tbody></table>
+          <td>{x ? <><select className="pillsel" aria-label="Service" value={x.pick} onChange={(e) => setQ({ ...q, [s.id]: { ...x, pick: e.target.value } })}>{x.options.map((k: any) => <option key={k.key} value={k.key}>{label(k)}, {money(k.total)}</option>)}</select><div className="muted tiny">there by {fmtT(o.delivery_close)}{x.moved && `, picked up ${fmtT(x.pickup)}`}</div></> : <span className="muted">not priced</span>}</td>
+          <td className="num">{o ? money(o.total) : ""}</td><td className="right">{x ? <button className="btn sm primary" disabled={busy || !!step} onClick={async () => { if (await book(s)) onDone(); }}>Book</button> : <button className="btn sm" disabled={busy || !!step || !(s.zip || zip[s.id])} onClick={() => price(s)}>Price</button>}</td></tr>); })}</tbody></table>
     </Panel>);
 }
 
