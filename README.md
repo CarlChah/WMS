@@ -59,7 +59,7 @@ make test
 ```
 
 To put it online, open Render, choose New, Blueprint, and pick this repository: [`render.yaml`](render.yaml) creates the
-API, the web app and the database. It deploys the `main` branch. The comments in that file say what the free plan leaves out.
+API, the web app and the database. It deploys the `main` branch. The comments in that file say what it costs (about $6.30 a month).
 
 ## Your own warehouse
 

@@ -4,10 +4,11 @@
 # creates the three pieces and gives the web app a public address. After that, every merge to `main`
 # is built and put online by itself.
 #
-# Cost: as written everything is on the free plan. Free services go to sleep after 15 minutes
-# without visitors and take about a minute to wake, and the free database is removed after 30 days
-# unless it is upgraded. For an always-on site that keeps its accounts, change the three `plan:`
-# lines as marked (about $7 + $7 + $6 a month at the time of writing).
+# Cost: about $6.30 a month at the time of writing: $6 for the database and $0.30 for 1 GB of storage.
+# The database is a paid one because Render allows one free database per workspace and removes it after
+# 30 days. The API and the web app are on the free plan: they go to sleep after 15 minutes without
+# visitors and take about a minute to wake. For an always-on site, change their two `plan:` lines as
+# marked (about $7 a month each).
 services:
   - type: web
     name: gehirnwms-api
@@ -53,6 +54,7 @@ services:
 
 databases:
   - name: gehirnwms-db
-    plan: free # keeps its data past 30 days: 0.1c-256mb
+    plan: 0.1c-256mb
+    diskSizeGB: 1 # can grow later (1, 5, 10, 15 ...) but never shrink; without this line Render takes 15 GB
     region: virginia
     postgresMajorVersion: "16"
