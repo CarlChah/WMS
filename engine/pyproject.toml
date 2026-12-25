@@ -1,0 +1,13 @@
+[project]
+name = "wms-engine"
+version = "1.0.0"
+description = "Decision models for the Gehirn WMS: batching, routing, release, task assignment, putaway, slotting, labor and dock planning"
+requires-python = ">=3.11"
+dependencies = ["highspy>=1.7", "numpy>=1.26"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["wms_engine*"]
