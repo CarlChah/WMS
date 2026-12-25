@@ -53,7 +53,7 @@ def _screen(w: World, wid: int) -> dict:
             for r, i in zip(cur["orders_"], [i for i in t.data["orders"] if i in w.orders]):
                 pieces = [(l.sku_id, l.picked, (k.l_in, k.w_in, k.h_in), k.lb) for l in w.lines[i] if (k := w.skus[l.sku_id]).kind == "each" and l.picked]
                 r["boxes"] = [c.box.name for c in cartonize(pieces)] if pieces else []
-    return {"now": iso(w.now), "running": w.st.running, "worker": {"id": x.id, "name": x.name, "skills": [SKILLS[s] for s in x.skills], "manual": x.manual, "on": w.on_shift(x), "break": w.on_shift(x) and w.on_break(x), "start": iso(a), "end": iso(b)}, "task": cur, "next": [task_row(t, names) for t in nxt],
+    return {"now": iso(w.now), "running": w.st.running or w.live, "live": w.live, "worker": {"id": x.id, "name": x.name, "skills": [SKILLS[s] for s in x.skills], "manual": x.manual, "on": w.on_shift(x), "break": w.on_shift(x) and w.on_break(x), "start": iso(a), "end": iso(b)}, "task": cur, "next": [task_row(t, names) for t in nxt],
             "today": {"tasks": len(done), "lines": sum(t.lines for t in done), "units": sum(t.units for t in done), "perf": round(100 * std / act) if act > 300 else None, "miles": round(sum(t.feet + t.empty_ft for t in done) / 5280, 1)}}
 
 
@@ -69,6 +69,7 @@ def me(wid: int = Depends(me_id), db: Session = Depends(dbm.get_db)):
 def act(action: str, body: dict = Body(default={}), wid: int = Depends(me_id)):
     """signin | signout | next | stop (one stop confirmed) | done | skip (cannot do it now)"""
     with LOCK, dbm.session_scope() as db:
+        floor.catch_up(db)
         w = World(db)
         x = w.workers.get(wid)
         if x is None:
@@ -80,7 +81,11 @@ def act(action: str, body: dict = Body(default={}), wid: int = Depends(me_id)):
                 t.end = None
         elif action == "signout":
             x.manual = False
-            if t is not None:
+            if t is not None and w.live:  # nobody else finishes it: the task goes back on the list
+                from .ops import ops
+
+                ops.put_back(w, t)
+            elif t is not None:
                 floor.retime(w, t) if t.data.get("path") else None
                 t.end = max(w.now + timedelta(seconds=30), t.end or w.now)
         elif action == "next":

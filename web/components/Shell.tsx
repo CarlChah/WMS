@@ -22,6 +22,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { me, signOut } = useAuth();
   const { sim, connected, control, setSetting, openAlerts, refresh, toast, meta, bump } = useLive();
   const own = meta?.source === "upload"; // a company's uploaded data is loaded, not the sample
+  const real = !!sim?.live; // on the wall clock, with people confirming their own work
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(false);
   const [setup, setSetup] = useState(false);
@@ -97,12 +98,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <button className="pill sm signout" onClick={() => signOut()}>{me?.company.guest ? "Leave" : "Sign out"}</button>
         </div>
       </header>
-      <div className="simbar" role="region" aria-label="Simulation clock">
+      <div className="simbar" role="region" aria-label={real ? "Clock" : "Simulation clock"}>
         <div className="clock">
-          <small>{sim ? `Day ${sim.day} · warehouse time` : "Connecting"}</small>
+          <small>{sim ? real ? "Running for real" : `Day ${sim.day} · warehouse time` : "Connecting"}</small>
           {sim ? fmtT(sim.now, "full") : "··"}
         </div>
-        <button className={"pill " + (sim?.running ? "" : "cta")} onClick={() => control({ running: !sim?.running })} disabled={!sim}>
+        {!real && <><button className={"pill " + (sim?.running ? "" : "cta")} onClick={() => control({ running: !sim?.running })} disabled={!sim}>
           {sim?.running ? "Pause" : "Run"}
         </button>
         <div className="seg" role="group" aria-label="Clock speed">
@@ -113,7 +114,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           ))}
         </div>
         <button className="pill sm" onClick={() => step(60)} disabled={busy || !sim} title="Jump the clock forward one hour">+1 h</button>
-        <button className="pill sm" onClick={() => step(240)} disabled={busy || !sim} title="Jump the clock forward four hours">+4 h</button>
+        <button className="pill sm" onClick={() => step(240)} disabled={busy || !sim} title="Jump the clock forward four hours">+4 h</button></>}
         <button className="pill sm" onClick={replan} disabled={busy || !sim} title="Look for a better plan with more computing time">Plan again</button>
         <span className="grow" />
         <span className="row small muted" style={{ gap: 6 }}>
@@ -127,16 +128,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </button>
           {setup && (
             <div className="menupanel end runsettings" role="group" aria-label="Run settings">
-              {SWITCHES.map(([key, label, hint]) => (
+              {SWITCHES.filter(([key]) => !real || (key !== "surprises" && key !== "sample_feed")).map(([key, label, hint]) => (
                 <label key={key} className="switchrow">
                   <input type="checkbox" checked={key === "sample_feed" && own ? !!sim?.settings?.[key] : sim?.settings?.[key] !== false} onChange={(e) => setSetting({ [key]: e.target.checked })} />
                   <span><b>{label}</b><small>{hint}</small></span>
                 </label>
               ))}
-              <div className="switchrow">
-                <span><b>Start over</b><small>Go back to the first morning. Your account, team and uploaded data stay.</small></span>
-                <button className="pill sm" onClick={reset} disabled={busy}>Restart</button>
-              </div>
+              {real ? <div className="switchrow"><span><b>Live mode</b><small>Leaving it is done on the Your data screen.</small></span><Link className="pill sm" href="/data">Open</Link></div>
+                : <div className="switchrow">
+                  <span><b>Start over</b><small>Go back to the first morning. Your account, team and uploaded data stay.</small></span>
+                  <button className="pill sm" onClick={reset} disabled={busy}>Restart</button>
+                </div>}
             </div>
           )}
         </div>

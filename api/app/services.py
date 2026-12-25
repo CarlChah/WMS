@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,6 +29,16 @@ def sim(db: Session) -> M.SimState:
     if st is None:
         raise RuntimeError("This company has no warehouse loaded.")
     return st
+
+
+def live(st: M.SimState) -> dict | None:
+    """``{"tz": ...}`` when the warehouse runs for real: on the wall clock, with people confirming their own work."""
+    return (st.settings or {}).get("live") or None
+
+
+def wall(tz: str) -> datetime:
+    """The time on the wall of a warehouse in this time zone."""
+    return datetime.now(ZoneInfo(tz)).replace(tzinfo=None, microsecond=0)
 
 
 def company(db: Session) -> M.Company:

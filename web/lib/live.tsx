@@ -7,7 +7,7 @@ export type Person = {
   task?: { id: number; number: string; kind: string; start: string; end: string | null; path: [number, number, number][]; units: number; lines: number } | null;
 };
 export type DockTruck = { id: number; number: string; supplier: string; status: string; door_id: number | null; left: number; pallets: number };
-export type Sim = { now: string; start: string; speed: number; running: boolean; day: number; settings: Record<string, any>; dirty: string; error: string };
+export type Sim = { now: string; start: string; speed: number; running: boolean; day: number; settings: Record<string, any>; dirty: string; error: string; live?: { tz: string } | null };
 export type Ev = { id?: number; ts: string; kind: string; entity: string; entity_id: number | null; actor: string; message: string };
 type Live = {
   sim: Sim | null; people: Person[]; trucks: DockTruck[]; orders: Record<string, number>; late: number; openAlerts: number; events: Ev[]; connected: boolean; meta: any;

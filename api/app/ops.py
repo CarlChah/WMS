@@ -85,6 +85,8 @@ class Ops:
             for hm in r["times"]:
                 h, m = hm.split(":")
                 at = datetime(day.year, day.month, day.day, int(h), int(m))
+                if S.live(S.sim(db)) and at <= S.sim(db).now:  # already gone when the warehouse went live
+                    continue
                 if (r["route"], at) not in have:
                     db.add(M.Departure(route=r["route"], carrier=r.get("carrier", ""), kind=r.get("kind", "truck"), leaves=at, door_id=self.door_for(db, r["route"])))
         db.flush()

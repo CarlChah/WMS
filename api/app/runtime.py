@@ -117,14 +117,16 @@ def tick(company_id: int, elapsed: float) -> dict | None:
                 st = S.sim(db)
             except RuntimeError:
                 return None
-            if st.running:
+            if S.live(st):
+                floor.catch_up(db)
+            elif st.running:
                 floor.advance(db, min(MAX_STEP_MIN, st.speed * elapsed / 60.0))
             return snapshot(db)
 
 
 def sim_dict(st: M.SimState) -> dict:
     return {"now": st.now.isoformat(), "start": st.start.isoformat(), "speed": st.speed, "running": st.running, "day": (st.now.date() - st.start.date()).days + 1,
-            "settings": st.settings or {}, "dirty": st.dirty, "error": hub.errors.get(st.company_id, "")}
+            "settings": st.settings or {}, "dirty": st.dirty, "live": S.live(st), "error": hub.errors.get(st.company_id, "")}
 
 
 def snapshot(db, include_events: bool = True) -> dict:

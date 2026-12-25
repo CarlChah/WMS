@@ -170,8 +170,24 @@ def restart(db: Session, seed_value: int | None = None, want: str | None = None)
         ds = {**row.payload, "source": "upload"}
     else:
         ds = seed.generate(seed_value)
+    keep.pop("live", None)
     ds["settings"] = {**(ds.get("settings") or {}), **keep}
     return replace(db, ds)
+
+
+def go_live(db: Session, now: datetime, tz: str) -> M.Company:
+    """Start the uploaded warehouse for real, from this minute. Every order in the workbook is open now; what was typed while practicing is not carried over."""
+    row = stored(db)
+    if row is None:
+        raise LookupError("No uploaded data is saved. Upload a workbook first.")
+    ds = {**row.payload, "source": "upload", "start": now.isoformat()}
+    ds["orders"] = [{**o, "created": now.isoformat(), "ship_by": o["ship_by"] if o.get("ship_by") and _dt(o["ship_by"]) > now else None} for o in ds.get("orders") or []]
+    ds["settings"] = {**(ds.get("settings") or {}), **S.sim(db).settings, "live": {"tz": tz}, "surprises": False, "sample_feed": False, "autopilot": False}
+    co = replace(db, ds)
+    st = S.sim(db)
+    st.running, st.speed = True, 1.0
+    S.log(db, st.now, "live", "The warehouse went live. From now on people confirm their own work.")
+    return co
 
 
 def create_company(db: Session, account_name: str = "", kind: str = "account", running: bool | None = None) -> M.Company:

@@ -257,3 +257,64 @@ def test_small_workbook_and_plain_problems(client):
     r = ok(client.post("/api/data/check", content=book([head, ["X1", "Widget", "banana", "many"], ["X1", "Again", "case", 5]], [oh, ["1", "Ann", "X9", 0]])))
     assert not r["ok"] and {e["row"] for e in r["errors"]} >= {2}
     assert not ok(client.post("/api/data/check", content=b"not excel"))["ok"]
+
+
+def test_running_for_real(client, monkeypatch):
+    from app import services as S
+
+    clock = [datetime(2027, 1, 13, 9, 0)]
+    monkeypatch.setattr(S, "wall", lambda tz: clock[0])
+    assert client.post("/api/data/live", json={"on": True, "tz": "America/New_York"}).status_code == 403  # a guest has no account to keep records in
+    ok(client.post("/api/auth/signup", json={"email": "live@example.com", "password": "long enough 1", "name": "A", "company": "A Co"}))
+    assert client.post("/api/data/live", json={"on": True, "tz": "America/New_York"}).status_code == 409  # not the sample
+    f = client.get("/api/data/template.xlsx").content
+    ok(client.post("/api/data/upload?filename=x.xlsx", content=f))
+    ok(client.post("/api/data/live", json={"on": True, "tz": "America/New_York"}))
+    for path, body in (("sim/step", {"minutes": 60}), ("sim/reset", {}), ("sim/control", {"speed": 60}), ("data/activate", {"source": "sample"})):
+        assert client.post("/api/" + path, json=body).status_code == 409, path
+
+    def tick(minutes=0):
+        from app import db as dbm
+        from app import floor, tenant
+
+        clock[0] += timedelta(minutes=minutes)
+        with tenant.writing(), dbm.session_scope() as db:
+            floor.catch_up(db)
+
+    tick(2)
+    tasks = ok(client.get("/api/tasks"))["tasks"]
+    assert tasks and not [t for t in tasks if t["status"] == "active"]  # nobody works until they say they are here
+    assert all(d["leaves"] > "2027-01-13T09" for d in ok(client.get("/api/shipping"))["departures"])
+    # one person on a phone
+    done = 0
+    for x in ok(client.get("/api/meta"))["workers"]:
+        me = ok(client.post(f"/api/floor/signin?worker_id={x['id']}", json={}))
+        if me["task"]:
+            tick(5)
+            assert ok(client.get(f"/api/floor/me?worker_id={x['id']}"))["task"]["id"] == me["task"]["id"]  # it waits for the person
+            ok(client.post(f"/api/floor/done?worker_id={x['id']}", json={}))
+            done += 1
+        ok(client.post(f"/api/floor/signout?worker_id={x['id']}", json={}))
+    assert done
+    assert not ok(client.get("/api/tasks?status=active"))["tasks"]
+    # the rest from paper, confirmed by the office
+    for _ in range(60):
+        todo = [t for t in ok(client.get("/api/tasks"))["tasks"] if t["kind"] != "count"]
+        if not todo:
+            break
+        if not any(client.post(f"/api/tasks/{t['id']}/done", json={}).status_code == 200 for t in todo):
+            break
+        tick(1)
+    counts = ok(client.get("/api/orders?status=all"))["counts"]
+    assert counts.get("loaded", 0) + counts.get("packed", 0) >= 3, counts
+    assert not counts.get("shipped")
+    # hours later nothing has left by itself, but the system asks
+    tick(9 * 60)
+    assert not ok(client.get("/api/orders?status=all"))["counts"].get("shipped")
+    asks = [a for a in ok(client.get("/api/tower"))["alerts"] if a["kind"] == "left"]
+    assert asks
+    for a in asks:
+        ok(client.post(f"/api/alerts/{a['id']}", json={"option": "left"}))
+    assert ok(client.get("/api/orders?status=all"))["counts"]["shipped"] >= 3
+    ok(client.post("/api/data/live", json={"on": False}))
+    step(client, 60)

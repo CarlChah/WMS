@@ -26,6 +26,7 @@ def iso(t) -> str | None:
 def change(why: str = "", plan: bool = True):
     """Change the warehouse. Yields its live state; afterwards the plan is made again (when ``why`` is given) and free people start."""
     with LOCK, dbm.session_scope() as db:
+        floor.catch_up(db)
         w = World(db)
         yield w
         if why and plan:

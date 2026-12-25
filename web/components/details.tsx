@@ -83,6 +83,7 @@ function OrderView({ id, onClose, back }: P) {
 }
 
 function TaskView({ id, onClose, back }: P) {
+  const { sim } = useLive();
   const { data: t, error } = useLiveApi<any>(`/api/tasks/${id}`);
   const { run, busy } = useAct();
   const [to, setTo] = useState("");
@@ -108,6 +109,11 @@ function TaskView({ id, onClose, back }: P) {
           <option value="">Let the planner choose who</option>{t.able.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
         <button className="btn sm" disabled={busy} onClick={() => act("boost", { boost: t.boost > 0 ? 0 : 1 }, t.boost > 0 ? "Back to its normal place." : "Moved up. It is done next.")}>{t.boost > 0 ? "Back to normal order" : "Do this next"}</button>
         {["count", "move", "replen"].includes(t.kind) && <button className="btn sm" disabled={busy} onClick={() => act("cancel", {}, "Cancelled.").then((r) => r && onClose())}>Cancel it</button>}
+      </div>}
+      {sim?.live && (live || t.status === "active") && <div className="row wrap mt">
+        {t.kind !== "count" && <button className="btn sm primary" disabled={busy || t.waits.some((w: any) => w.status !== "done")} onClick={() => window.confirm(`Confirm that ${t.worker || "somebody"} did all of this?`) && act("done", {}, "Confirmed.").then((r) => r && onClose())}>It is done</button>}
+        {t.status === "active" && <button className="btn sm" disabled={busy} onClick={() => act("back", {}, "Back on the list.")}>Put it back on the list</button>}
+        <span className="small muted">For people without a phone. All quantities count as picked in full.</span>
       </div>}
       {live && t.kind === "putaway" && <>
         <H>Where it goes</H>

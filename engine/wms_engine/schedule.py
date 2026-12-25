@@ -95,7 +95,9 @@ def _build(tasks: list[Task], workers: list[Worker], lay: Layout, now: float, w:
     heapq.heapify(heap)
     at = [x.at for x in workers]
     wage_s = w.wage_h / 3600.0
-    left, idle_guard = len(tasks), 0
+    left = len(tasks)
+    unlocks = {k for t in tasks for k in t.after}  # tasks that others wait for
+    parked: list[tuple[float, int]] = []  # people with nothing they could do until one of those is given out
     dist = lay.dist
     while left and heap:
         t0, i = heapq.heappop(heap)
@@ -148,17 +150,10 @@ def _build(tasks: list[Task], workers: list[Worker], lay: Layout, now: float, w:
             if best is not None and rule == "fifo":
                 break
         if best is None:
-            if soonest < math.inf:
-                nxt = soonest
-            elif waiting:
-                nxt = t0 + 120.0  # something they could do may be waiting for another task
-                idle_guard += 1
-                if idle_guard > 40 * len(workers) + 4 * len(tasks):
-                    break
-            else:
-                break
-            if nxt < me.until:
-                heapq.heappush(heap, (nxt, i))
+            if soonest == math.inf:
+                parked.append((t0, i))
+            elif soonest < me.until:
+                heapq.heappush(heap, (soonest, i))
             continue
         go = best_walk / me.fps
         start = t0
@@ -186,6 +181,10 @@ def _build(tasks: list[Task], workers: list[Worker], lay: Layout, now: float, w:
             s.cost += (end - me.until) * wage_s * 0.5  # overtime premium
         s.finish = max(s.finish, end)
         heapq.heappush(heap, (end, i))
+        if best.id in unlocks and parked:
+            for x in parked:
+                heapq.heappush(heap, x)
+            parked.clear()
     horizon = max([x.until for x in workers], default=now)
     for t in tasks:
         if t.id in waiting:

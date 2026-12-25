@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { Loading, Tile } from "@/components/ui";
 import { api, apiBase, authHeaders, download as downloadFile, fmtT, num, useApi } from "@/lib/api";
@@ -104,6 +105,21 @@ export default function Data() {
     }
     setBusy("");
   };
+  const live = async (on: boolean) => {
+    if (!window.confirm(on
+      ? `Start ${data.company} for real, now? It starts again from your saved workbook with every order open. Orders and changes you made while practicing are not carried over.`
+      : "Leave live mode? The orders, tasks and stock changes recorded since you went live are erased. Download them first under Reports if you need them.")) return;
+    setBusy("live");
+    try {
+      await api("/api/data/live", { body: { on, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+      toast(on ? "You are live. Open the floor screen for your people." : "Back to practice.");
+      setTimeout(() => { window.location.href = on ? "/team" : "/"; }, 900);
+      return;
+    } catch (e: any) {
+      toast(e.message, true);
+    }
+    setBusy("");
+  };
   const download = (path: string) => { downloadFile(path, path.split("/").pop() || "download.xlsx").catch((e) => toast(e.message, true)); };
 
   if (!data) return <div className="page"><Loading error={error} /></div>;
@@ -120,12 +136,12 @@ export default function Data() {
       <div className="panel" style={{ marginBottom: 14 }}>
         <div className="ph">
           <h3>Loaded now: {data.company}</h3>
-          <span className={"chip " + (data.source === "upload" ? "acc" : "")}>{data.source === "upload" ? "uploaded data" : "sample warehouse"}</span>
+          <span className={"chip " + (data.source === "upload" ? "acc" : "")}>{data.live ? "running for real" : data.source === "upload" ? "uploaded data" : "sample warehouse"}</span>
         </div>
         <div className="pb">
           <Counts s={data.loaded} />
           <div className="row wrap" style={{ marginTop: 14 }}>
-            {data.source === "upload" && <button className="pill" disabled={!!busy} onClick={() => switchTo("sample", data.sample_company)}>Load the sample warehouse</button>}
+            {data.source === "upload" && !data.live && <button className="pill" disabled={!!busy} onClick={() => switchTo("sample", data.sample_company)}>Load the sample warehouse</button>}
             {data.source === "sample" && up && <button className="pill" disabled={!!busy} onClick={() => switchTo("upload", up.company)}>Load {up.company}</button>}
             <span className="small muted">
               {up ? `Saved upload: ${up.company}${up.filename ? ` (${up.filename})` : ""}. Switching starts the chosen one from its first morning.` : "No upload is saved yet."}
@@ -134,7 +150,24 @@ export default function Data() {
         </div>
       </div>
 
-      <div className="grid steps" style={{ alignItems: "start", marginBottom: 14 }}>
+      {data.source === "upload" && <div className="panel" style={{ marginBottom: 14 }}>
+        <div className="ph"><h3>{data.live ? "You are live" : "Ready to run it for real?"}</h3>{data.live && <span className="chip good">since {fmtT(data.loaded.start)}</span>}</div>
+        <div className="pb">
+          {data.live ? <p className="ink2">The clock is the real one ({data.live.tz.replace("_", " ")}). Work goes to people who have the floor screen open, and the office can confirm the rest on the Tasks screen. A truck has arrived or left when somebody says so. Loading another workbook is switched off so nothing is erased by mistake.</p>
+            : <>
+              <p className="ink2">Until now the clock is simulated and people do their tasks by themselves, which is right for trying things out. In live mode:</p>
+              <ul className="ink2" style={{ paddingLeft: 20, marginTop: 0 }}>
+                <li>the clock is the real one, and nothing is made up;</li>
+                <li>each person opens the floor screen on a phone, gets one task at a time and confirms it;</li>
+                <li>work done from paper is confirmed by the office on the Tasks screen;</li>
+                <li>a truck has arrived or left when somebody says so.</li>
+              </ul></>}
+          <div className="row wrap">{data.live ? <><Link className="pill cta" href="/team">Give people their screen</Link><button className="pill" disabled={!!busy} onClick={() => live(false)}>Leave live mode</button></>
+            : <button className="pill cta" disabled={!!busy} onClick={() => live(true)}>{busy === "live" ? "Starting" : "Go live now"}</button>}</div>
+        </div>
+      </div>}
+
+      {!data.live && <><div className="grid steps" style={{ alignItems: "start", marginBottom: 14 }}>
         <div className="panel">
           <div className="ph"><h3>1. Get the workbook</h3></div>
           <div className="pb">
@@ -187,6 +220,7 @@ export default function Data() {
         </div>
       )}
 
+      </>}
       <div className="panel">
         <div className="ph"><h3>What goes in the workbook</h3><span className="small muted">the same list is on the template&apos;s first sheet</span></div>
         <div className="pb">

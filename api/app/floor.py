@@ -26,6 +26,7 @@ from .planner import clock, ends, make_firm, new_task
 from .world import World
 
 CHUNK = 6  # pallets one person unloads as one task
+REMIND_MIN = 10  # after a truck should have left, when running for real
 TURN_MIN = 8  # minutes between two trucks at a door
 
 
@@ -128,7 +129,7 @@ def finish_task(w: World, t: M.Task, actor: str = "", got: dict | None = None) -
         e = ends(w, t)[1]
         x.x, x.y, x.aisle = e.x, e.y, e.aisle
         std = t.std_s + t.empty_ft / (w.std["truck_fps"] if t.skill == "lift" else w.std["walk_fps"])
-        if t.actual_s > 60 and not x.manual:
+        if t.actual_s > 60 and t.start and (w.live or not x.manual):
             brk = w.break_of(x)
             real = t.actual_s - (1800 if t.start < brk[0] < t.end and t.actual_s > 2400 else 0)
             x.pace = round(min(1.5, max(0.5, 0.94 * x.pace + 0.06 * std / max(30.0, real))), 3)
@@ -399,6 +400,7 @@ def depart(w: World, d: M.Departure) -> None:
             late.append(o)
     d.status, d.left_at = "departed", w.now
     w.departures.pop(d.id)
+    w.clear_alerts("left", d.id, "The truck left")
     gone = len(mine) - len(late)
     if mine:
         w.log("departed", f"{d.route} truck left at {clock(w.now)} with {gone} order{'s' if gone != 1 else ''}{f', {len(late)} left behind' if late else ''}.", "departure", d.id)
@@ -515,6 +517,8 @@ def dispatch(w: World) -> bool:
     for x in w.workers.values():
         if x.task_id or not w.on_shift(x) or w.on_break(x):
             continue
+        if w.live and not x.manual:  # for real, work goes only to people who have the floor screen open
+            continue
         t = next_for(w, x, lifts < w.cfg.lift_trucks)
         if t is not None:
             start_task(w, x, t)
@@ -563,8 +567,11 @@ def _loop_event(w: World) -> datetime:
     c += [t.end for t in w.tasks.values() if t.status == "active" and t.end]
     if w.future:
         c.append(w.future[0])
-    c += [i.arrives for i in w.inbound.values() if i.status == "due"]
-    c += [d.leaves + timedelta(minutes=d.held_min) for d in w.departures.values()]
+    if w.live:  # trucks come and go when somebody says so; the clock only reminds
+        c += [d.leaves + timedelta(minutes=REMIND_MIN) for d in w.departures.values() if d.leaves + timedelta(minutes=REMIND_MIN) > now]
+    else:
+        c += [i.arrives for i in w.inbound.values() if i.status == "due"]
+        c += [d.leaves + timedelta(minutes=d.held_min) for d in w.departures.values()]
     if any(t.status in ("released", "planned") for t in w.tasks.values()):
         for x in w.workers.values():
             a, b = w.shift_of(x)
@@ -614,15 +621,15 @@ def process(w: World) -> None:
         if got:
             w.dirty(f"{got} new order{'s' if got > 1 else ''}")
     for i in list(w.inbound.values()):
-        if i.status == "due" and i.arrives <= w.now:
-            i.status, i.arrived = "waiting", w.now
-            late = round((w.now - i.appt).total_seconds() / 60)
-            w.log("arrived", f"{i.number} from {i.supplier} is at the gate{f', {late} minutes late' if late > 15 else ''}.", "inbound", i.id)
+        if i.status == "due" and i.arrives <= w.now and not w.live:
+            arrive(w, i)
     for t in sorted((t for t in w.tasks.values() if t.status == "active" and t.end and t.end <= w.now), key=lambda t: (t.end, t.id)):
         finish_task(w, t)
     dock_trucks(w)
     for d in sorted(w.departures.values(), key=lambda d: d.leaves):
-        if d.leaves + timedelta(minutes=d.held_min) <= w.now:
+        if w.live:
+            remind(w, d)
+        elif d.leaves + timedelta(minutes=d.held_min) <= w.now:
             if not hold_truck(w, d):
                 depart(w, d)
     if w.cfg.auto_replan and ((w.st.dirty and replan_at(w) <= w.now) or last_plan(w) + timedelta(minutes=max(30, pause(w))) <= w.now):
@@ -632,6 +639,24 @@ def process(w: World) -> None:
     else:
         planner.release(w)
     dispatch(w)
+
+
+def arrive(w: World, i: M.Inbound, actor: str = "system") -> None:
+    i.status, i.arrived = "waiting", w.now
+    late = round((w.now - i.appt).total_seconds() / 60)
+    w.log("arrived", f"{i.number} from {i.supplier} is at the gate{f', {late} minutes late' if late > 15 else ''}.", "inbound", i.id, actor)
+
+
+def remind(w: World, d: M.Departure) -> None:
+    """Running for real, a truck leaves when somebody says it did. Ask, once it should be gone."""
+    if d.leaves + timedelta(minutes=REMIND_MIN) > w.now:
+        return
+    if any(o.departure_id == d.id for o in w.orders.values()):
+        w.alert("left", f"The {clock(d.leaves)} {d.route} truck should have left. Has it?", "departure", d.id, "amber", [
+            {"key": "left", "label": "It has left", "effect": "Loaded orders count as shipped. The rest go on the next truck."}])
+    else:
+        d.status, d.left_at = "departed", d.leaves
+        w.departures.pop(d.id)
 
 
 def hold_truck(w: World, d: M.Departure) -> bool:
@@ -674,6 +699,16 @@ def advance(db: Session, minutes: float, w: World | None = None) -> World | None
     st.next_event = _loop_event(w)
     db.flush()
     return w
+
+
+def catch_up(db: Session) -> None:
+    """Running for real: bring the warehouse to the time it is now. Whoever changes something calls this first, so nothing is written with an old time."""
+    st = S.sim(db)
+    real = S.live(st)
+    if real:
+        behind = (S.wall(real["tz"]) - st.now).total_seconds() / 60
+        if behind > 0:  # below zero for an hour when summer time ends
+            advance(db, behind)
 
 
 def future_times(db: Session) -> list[datetime]:

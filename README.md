@@ -64,7 +64,13 @@ API, the web app and the database. It deploys the `main` branch. The comments in
 2. Upload it. Column names from other systems, such as SKU or Qty, are understood. Problems are listed by sheet and row, in plain words.
 3. Load it. The sample is kept and you can go back to it.
 
-The clock is simulated: people "do" their tasks at the pace of the labor standards unless somebody confirms them on the floor screen.
+While you try things out the clock is simulated: people "do" their tasks at the pace of the labor standards unless somebody
+confirms them on the floor screen.
+
+**Going live.** Once your workbook is loaded, *Go live now* on the same screen starts it for real: the clock on the wall, nothing
+made up, and work only for people who have the floor screen open on their phone. The office can confirm work done from paper on the
+Tasks screen, trucks arrive and leave when somebody says so, and the system asks about a truck that should have left. Leaving live
+mode erases what was recorded, so export it first.
 
 ## The TMS
 

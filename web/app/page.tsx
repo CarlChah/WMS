@@ -33,7 +33,7 @@ function Alerts({ rows }: { rows: any[] }) {
 function FirstVisit({ onAdd }: { onAdd: () => void }) {
   const { sim, control } = useLive();
   const [gone, setGone] = useState(() => { try { return localStorage.getItem("wms_welcome") === "off"; } catch { return false; } });
-  if (gone || !sim) return null;
+  if (gone || !sim || sim.live) return null;
   const close = () => { try { localStorage.setItem("wms_welcome", "off"); } catch {} setGone(true); };
   return (
     <div className="impact" style={{ marginBottom: 14 }}>

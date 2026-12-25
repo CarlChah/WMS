@@ -106,10 +106,16 @@ def live(db: Session = Depends(get_db)):
     return snapshot(db, include_events=False)
 
 
+def not_live(st: M.SimState) -> None:
+    if S.live(st):
+        bad("The warehouse runs for real. Leave live mode first, on the Your data screen.", 409)
+
+
 @app.post("/api/sim/control")
 def sim_control(body: dict = Body(...)):
     with write() as db:
         st = S.sim(db)
+        not_live(st)
         if "running" in body:
             st.running = bool(body["running"])
         if "speed" in body:
@@ -128,6 +134,7 @@ def sim_step(body: dict = Body(default={})):
     left = minutes
     while left > 0:  # an hour at a time, so other people get a turn in between
         with write() as db:
+            not_live(S.sim(db))
             floor.advance(db, min(60.0, left))
             out = sim_dict(S.sim(db))
         left -= 60.0
@@ -138,6 +145,7 @@ def sim_step(body: dict = Body(default={})):
 def sim_reset(body: dict = Body(default={})):
     """Back to the first morning. Accounts, uploads and settings stay."""
     with write() as db:
+        not_live(S.sim(db))
         warehouse.restart(db, seed_value=body.get("seed"))
         st = S.sim(db)
         st.running = bool(body.get("running", False))
@@ -253,6 +261,7 @@ def answer_alert(aid: int, body: dict = Body(...)):
     """Act on an alert with one of its options, or ``dismiss`` it."""
     key = str(body.get("option") or "")
     with LOCK, dbm.session_scope() as db:
+        floor.catch_up(db)
         w = World(db)
         a = db.get(M.Alert, aid)
         if a is None or a.status != "open":
@@ -261,7 +270,9 @@ def answer_alert(aid: int, body: dict = Body(...)):
         if key != "dismiss" and opt is None:
             bad("Choose one of the options.")
         o = w.orders.get(a.entity_id) if a.entity == "order" else None
-        if key == "ship_short" and o:
+        if key == "left" and a.entity_id in w.departures:
+            floor.depart(w, w.departures[a.entity_id])
+        elif key == "ship_short" and o:
             floor.ship_short(w, o, who())
         elif key == "rush" and o:
             orders.rush(w, o)

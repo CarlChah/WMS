@@ -64,6 +64,7 @@ class World:
         self.st = S.sim(db)
         self.now: datetime = self.st.now
         self.cfg = S.Settings(self.st.settings)
+        self.live = S.live(self.st) is not None
         self.std = S.standards(db)
         self.co = S.company(db)
         self.lay, self.places = S.layout_of(self.co)

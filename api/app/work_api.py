@@ -59,9 +59,33 @@ def one_task(tid: int, db: Session = Depends(dbm.get_db)):
     return out
 
 
+def floor_done(w: World, t: M.Task, body: dict) -> None:
+    """The office confirms work done from a printed list, by somebody without a phone."""
+    if not w.live:
+        bad("Work confirms itself here. In live mode the office can do it too.")
+    if any(k in w.tasks for k in t.after):
+        bad("Another task has to be finished first.")
+    x = w.workers.get(int(body.get("worker_id") or t.worker_id or 0)) or next((x for x in w.workers.values() if t.skill in x.skills), None)
+    if x is None:
+        bad("Choose who did it.")
+    if t.kind == "count":
+        bad("Enter a count on the floor screen, where the quantities can be typed.")
+    busy = (x.task_id, x.free_at) if x.task_id and x.task_id != t.id else None
+    timed = t.status == "active"
+    if not timed:
+        floor.start_task(w, x, t)
+        t.start = None  # nobody timed it, so the standard time stands in and the person's pace is left alone
+    t.end = w.now
+    floor.finish_task(w, t, x.name, {})
+    t.start = t.start or w.now
+    if busy:
+        x.task_id, x.free_at = busy
+    w.log("confirmed", f"{t.number} by {x.name} was confirmed by the office.", "task", t.id, who())
+
+
 @router.post("/api/tasks/{tid}/{action}")
 def task_action(tid: int, action: str, body: dict = Body(default={})):
-    """assign | boost | cancel | location | done"""
+    """assign | boost | cancel | location | back (off the person who has it) | done (the office confirms it, when running for real)"""
     with change() as w:
         t = w.tasks.get(tid)
         if t is None:
@@ -87,6 +111,15 @@ def task_action(tid: int, action: str, body: dict = Body(default={})):
             planner.make_firm(w, t)
             w.log("boost", f"{t.number} was moved {'up' if t.boost > 0 else 'down' if t.boost < 0 else 'back to its normal place'}.", "task", t.id, who())
             w.dirty("A task changed place")
+        elif action == "back":
+            if t.status != "active":
+                bad("Nobody is doing this task.")
+            ops.put_back(w, t)
+            t.fixed = False
+            w.log("skip", f"{t.number} was put back on the list.", "task", t.id, who())
+            w.dirty("A task was put back")
+        elif action == "done":
+            floor_done(w, t, body)
         elif action == "cancel":
             if t.kind not in ("count", "move", "replen") or t.status == "active":
                 bad("Only counts, moves and refills that have not started can be cancelled. For picking, hold or cancel the order.")
@@ -297,7 +330,11 @@ def inbound_action(iid: int, action: str, body: dict = Body(default={})):
             w.inbound.pop(iid)
             w.log("inbound", f"{i.number} from {i.supplier} was cancelled.", "inbound", iid, who())
         elif action == "arrive":
+            if i.status == "waiting":
+                bad("This truck is already at the gate.")
             i.arrives = w.now
+            floor.arrive(w, i, who())
+            floor.dock_trucks(w)
         else:
             bad("Unknown action.", 404)
     return {"ok": True}

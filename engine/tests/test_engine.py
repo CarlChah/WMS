@@ -138,6 +138,15 @@ def test_schedule_beats_first_come_first_served_and_respects_rules():
         assert all(b.start >= a.end - 1e-6 for a, b in zip(mine, mine[1:]))
 
 
+def test_schedule_waits_for_a_later_shift():
+    """Packing waits for picking and for the only packer, who starts hours after everybody else has run out of work."""
+    early = [schedule.Worker(i, ("case",), LAY.home, 0, 20 * 3600) for i in range(6)]
+    late = schedule.Worker(9, ("pack",), LAY.home, 12 * 3600, 20 * 3600)
+    ts = [schedule.Task(1, "case", 300, LAY.home, LAY.home), schedule.Task(2, "pack", 300, LAY.home, LAY.home, after=(1,))]
+    s = schedule.solve(ts, [*early, late], LAY, 0, budget_s=0.02)
+    assert not s.unplanned and next(x for x in s.slots if x.task == 2).start == 12 * 3600
+
+
 def test_schedule_fixed_worker_skill_and_shift_end():
     ts = [schedule.Task(1, "lift", 100, LAY.home, LAY.home), schedule.Task(2, "case", 100, LAY.home, LAY.home, worker=1)]
     s = schedule.solve(ts, crew(2), LAY, 0, budget_s=0.02)

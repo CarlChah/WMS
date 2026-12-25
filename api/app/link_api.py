@@ -123,6 +123,7 @@ def link_order(body: dict = Body(...), cid: int = Depends(by_key)):
             o = db.scalars(select(M.Order).where(M.Order.ref == ref)).first()
             if o:
                 return {"number": o.number, "ref": ref, "status": o.status, "ship_at": iso(o.due), "ready_at": iso(o.eta), "repeated": True}
+        floor.catch_up(db)
         w = World(db)
         o = orders.place(w, {**body, "customer_id": _customer(w, body).id}, source="link", ref=ref)
         w.log("order", f"{o.number} came in from a connected system.", "order", o.id, "Connection")

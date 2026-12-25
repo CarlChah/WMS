@@ -33,7 +33,7 @@ def _state(db: Session) -> dict:
         return db.scalar(select(func.count()).select_from(model).where(*where)) or 0
 
     row = warehouse.stored(db)
-    return {"source": warehouse.source(db), "company": co.name, "sample_company": config.DEMO_COMPANY,
+    return {"source": warehouse.source(db), "live": S.live(st), "company": co.name, "sample_company": config.DEMO_COMPANY,
             "loaded": {"products": n(M.Sku), "locations": n(M.Location, M.Location.kind != "dock"), "stock": n(M.Stock), "customers": n(M.Customer), "people": n(M.Worker, M.Worker.active.is_(True)), "orders": n(M.Order), "start": iso(st.start)},
             "upload": None if row is None else {"company": row.name, "filename": row.filename, "saved": iso(row.created), "summary": row.summary}, "limits": {**workbook.LIMITS, "megabytes": workbook.MAX_BYTES // (1024 * 1024)}}
 
@@ -83,8 +83,14 @@ async def check(request: Request, filename: str = Query("", max_length=200)):
     return (await run_in_threadpool(workbook.read_workbook, await _body(request), filename))[1]
 
 
+def _not_live(db: Session) -> None:
+    if S.live(S.sim(db)):
+        bad("The warehouse runs for real, and this would erase its records. Leave live mode first.", 409)
+
+
 def _load(ds: dict, filename: str, report: dict, db: Session) -> dict:
     with LOCK:
+        _not_live(db)
         try:
             warehouse.replace(db, ds)
             for old in db.scalars(select(M.StoredDataset)):
@@ -116,6 +122,7 @@ def activate(body: dict = Body(...), db: Session = Depends(get_db)):
     if want not in ("sample", "upload"):
         bad("source is sample or upload.")
     with LOCK:
+        _not_live(db)
         try:
             warehouse.restart(db, want=want)
             S.sim(db).running = False
@@ -123,6 +130,40 @@ def activate(body: dict = Body(...), db: Session = Depends(get_db)):
         except LookupError as e:
             db.rollback()
             raise HTTPException(404, str(e)) from None
+        except Exception:
+            db.rollback()
+            raise
+        return _state(db)
+
+
+@router.post("/live")
+def go_live(body: dict = Body(...), db: Session = Depends(get_db)):
+    """``{on: true, tz}`` starts the uploaded warehouse for real: on the wall clock of ``tz``, with people confirming their own work.
+    ``{on: false}`` goes back to practice, from the upload's first morning."""
+    if auth.principal().role != "owner":
+        bad("Only the account owner can switch live mode.", 403)
+    on = bool(body.get("on"))
+    if on and S.company(db).kind == "guest":
+        bad("Save this demo to an account first. A demo is deleted after a day.", 403)
+    if on:
+        try:
+            now = S.wall(str(body.get("tz") or "")).replace(second=0)
+        except Exception:
+            bad("That time zone is not known.")
+    with LOCK:
+        if on == bool(S.live(S.sim(db))):
+            bad("Live mode is already on." if on else "Live mode is already off.", 409)
+        try:
+            if on:
+                if warehouse.source(db) != "upload":
+                    bad("Load your own workbook first. The sample warehouse is for practice.", 409)
+                warehouse.go_live(db, now, str(body["tz"]))
+            else:
+                warehouse.restart(db, want="upload")
+                S.sim(db).running = False
+            db.commit()
+        except HTTPException:
+            raise
         except Exception:
             db.rollback()
             raise
