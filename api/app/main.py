@@ -272,6 +272,8 @@ def answer_alert(aid: int, body: dict = Body(...)):
         o = w.orders.get(a.entity_id) if a.entity == "order" else None
         if key == "left" and a.entity_id in w.departures:
             floor.depart(w, w.departures[a.entity_id])
+        elif key == "back" and (t := w.tasks.get(a.entity_id)) and t.status == "active":
+            floor.sign_off(w, w.workers[t.worker_id])
         elif key == "ship_short" and o:
             floor.ship_short(w, o, who())
         elif key == "rush" and o:

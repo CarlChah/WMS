@@ -23,9 +23,10 @@ from . import models as M
 from . import planner
 from . import services as S
 from .planner import clock, ends, make_firm, new_task
-from .world import World
+from .world import KIND, World
 
 CHUNK = 6  # pallets one person unloads as one task
+SILENT_MIN = 30  # past its planned end, somebody should ask about a task
 REMIND_MIN = 10  # after a truck should have left, when running for real
 TURN_MIN = 8  # minutes between two trucks at a door
 
@@ -136,6 +137,8 @@ def finish_task(w: World, t: M.Task, actor: str = "", got: dict | None = None) -
     t.data.pop("path", None)
     flag_modified(t, "data")
     w.tasks.pop(t.id, None)
+    if w.live:
+        w.clear_alerts("silent", t.id, "Done")
     DO[t.kind](w, t, who, got)
 
 
@@ -581,6 +584,7 @@ def _loop_event(w: World) -> datetime:
     if w.future:
         c.append(w.future[0])
     if w.live:  # trucks come and go when somebody says so; the clock only reminds
+        c += [v for t in w.tasks.values() if t.status == "active" and (v := overdue_at(t)) > now]
         c += [d.leaves + timedelta(minutes=REMIND_MIN) for d in w.departures.values() if d.leaves + timedelta(minutes=REMIND_MIN) > now]
     else:
         c += [i.arrives for i in w.inbound.values() if i.status == "due"]
@@ -639,6 +643,8 @@ def process(w: World) -> None:
     for t in sorted((t for t in w.tasks.values() if t.status == "active" and t.end and t.end <= w.now), key=lambda t: (t.end, t.id)):
         finish_task(w, t)
     dock_trucks(w)
+    if w.live:
+        ask_about(w)
     for d in sorted(w.departures.values(), key=lambda d: d.leaves):
         if w.live:
             remind(w, d)
@@ -652,6 +658,36 @@ def process(w: World) -> None:
     else:
         planner.release(w)
     dispatch(w)
+
+
+def overdue_at(t: M.Task) -> datetime:
+    """Running for real: when it is time to ask what happened to a task. A phone in a pocket is quiet too, so nothing is taken away by itself."""
+    return (t.plan_end or t.start + timedelta(seconds=t.std_s)) + timedelta(minutes=SILENT_MIN)
+
+
+def ask_about(w: World) -> None:
+    for t in w.tasks.values():
+        if t.status == "active" and overdue_at(t) <= w.now and t.worker_id in w.workers:
+            x = w.workers[t.worker_id]
+            w.alert("silent", f"{x.name} has not confirmed {t.number} ({KIND[t.kind].lower()}). It should have been done by {clock(t.plan_end or t.start)}.", "task", t.id, "amber", [
+                {"key": "back", "label": "Put it back on the list", "effect": f"Somebody else can do it. {x.name} is signed off."}])
+
+
+def sign_off(w: World, x: M.Worker) -> None:
+    """Nobody confirms this person's work any more. The simulation carries on for them; for real, their task goes back on the list."""
+    x.manual = False
+    t = w.tasks.get(x.task_id) if x.task_id else None
+    if t is None:
+        return
+    if w.live:
+        from .ops import ops
+
+        ops.put_back(w, t)
+    else:
+        if t.data.get("path"):
+            retime(w, t)
+        t.end = max(w.now + timedelta(seconds=30), t.end or w.now)
+        x.free_at = t.end
 
 
 def arrive(w: World, i: M.Inbound, actor: str = "system") -> None:

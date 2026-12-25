@@ -182,6 +182,27 @@ def test_the_floor_screen(client):
     ok(client.post("/api/floor/signout", json={}, headers=h))
 
 
+def test_a_closed_phone_hands_its_work_back(client):
+    import time
+
+    from app import runtime, tenant
+
+    step(client, 60)
+    x = next(x for x in ok(client.get("/api/labor?day=0"))["people"] if x["task"])
+    q = f"?worker_id={x['id']}"
+    t = ok(client.post(f"/api/floor/signin{q}", json={}))["task"]
+    ok(client.get(f"/api/floor/me{q}"))
+    ok(client.post("/api/sim/control", json={"running": True, "speed": 1}))
+    cid = tenant.current()
+    runtime.tick(cid, 0.5)
+    assert ok(client.get(f"/api/floor/me{q}"))["worker"]["manual"]
+    runtime.hub.phones[cid][x["id"]] = time.monotonic() - 999
+    runtime.tick(cid, 0.5)
+    ok(client.post("/api/sim/control", json={"running": False}))
+    me = ok(client.get(f"/api/floor/me{q}"))
+    assert not me["worker"]["manual"] and me["task"]["id"] == t["id"] and me["task"]["end"]  # carried on, with an end again
+
+
 def test_a_delivery_that_is_not_as_announced(client):
     step(client, 5)
     k = pick_products(client, 1, "case")[0]
@@ -334,6 +355,17 @@ def test_running_for_real(client, monkeypatch):
         ok(client.post(f"/api/floor/signout?worker_id={x['id']}", json={}))
     assert done
     assert not ok(client.get("/api/tasks?status=active"))["tasks"]
+    # somebody takes a task and is not heard from again: the system asks, and the office puts it back
+    for x in ok(client.get("/api/meta"))["workers"]:
+        me = ok(client.post(f"/api/floor/signin?worker_id={x['id']}", json={}))
+        if me["task"]:
+            break
+        ok(client.post(f"/api/floor/signout?worker_id={x['id']}", json={}))
+    if me["task"]:
+        tick(100)
+        a = next(a for a in ok(client.get("/api/tower"))["alerts"] if a["kind"] == "silent")
+        ok(client.post(f"/api/alerts/{a['id']}", json={"option": "back"}))
+        assert not ok(client.get("/api/tasks?status=active"))["tasks"]
     # the rest from paper, confirmed by the office
     for _ in range(60):
         todo = [t for t in ok(client.get("/api/tasks"))["tasks"] if t["kind"] != "count"]

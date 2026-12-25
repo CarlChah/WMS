@@ -13,9 +13,11 @@ from . import db as dbm
 from . import models as M
 from . import services as S
 from .services import LOCK
+from .world import World
 
 TICK_SECONDS = 0.5
 MAX_STEP_MIN = 30.0
+PHONE_SECONDS = 300  # in the simulation, a floor screen that was closed this long ago hands its work back to it
 
 
 class Hub:
@@ -27,6 +29,7 @@ class Hub:
         self.last_tick: dict[int, float] = {}
         self.idle: dict[int, int] = {}
         self.errors: dict[int, str] = {}
+        self.phones: dict[int, dict[int, float]] = {}  # company id -> person -> when their floor screen last asked for work
         self.task: asyncio.Task | None = None
         self.swept = 0.0
 
@@ -45,12 +48,22 @@ class Hub:
     def touch(self, company_id: int) -> None:
         self.seen[company_id] = time.monotonic()
 
+    def phone(self, company_id: int, worker_id: int) -> None:
+        self.phones.setdefault(company_id, {})[worker_id] = time.monotonic()
+
+    def silent(self, db, company_id: int) -> list[int]:
+        """People whose floor screen was closed without signing off."""
+        now = time.monotonic()
+        if company_id not in self.phones:  # after a server restart: everybody signed in gets a fresh start
+            self.phones[company_id] = {i: now for i in db.scalars(select(M.Worker.id).where(M.Worker.manual.is_(True)))}
+        return [i for i, t in self.phones[company_id].items() if now - t > PHONE_SECONDS]
+
     def reset(self) -> None:
-        for d in (self.clients, self.seen, self.last_tick, self.idle, self.errors):
+        for d in (self.clients, self.seen, self.last_tick, self.idle, self.errors, self.phones):
             d.clear()
 
     def forget(self, company_id: int) -> None:
-        for d in (self.seen, self.last_tick, self.idle, self.errors):
+        for d in (self.seen, self.last_tick, self.idle, self.errors, self.phones):
             d.pop(company_id, None)
 
     def active(self) -> list[int]:
@@ -120,6 +133,15 @@ def tick(company_id: int, elapsed: float) -> dict | None:
             if S.live(st):
                 floor.catch_up(db)
             elif st.running:
+                quiet = hub.silent(db, company_id)
+                if quiet:
+                    w = World(db)
+                    for i in quiet:
+                        hub.phones[company_id].pop(i, None)
+                        if i in w.workers and w.workers[i].manual:
+                            floor.sign_off(w, w.workers[i])
+                            w.log("signoff", f"The floor screen of {w.workers[i].name} was closed. The simulation carries on for them.", "worker", i)
+                    floor.settle_now(db, w)
                 floor.advance(db, min(MAX_STEP_MIN, st.speed * elapsed / 60.0))
             return snapshot(db)
 

@@ -67,6 +67,7 @@ def me(wid: int = Depends(me_id), db: Session = Depends(dbm.get_db)):
     from .runtime import hub
 
     hub.touch(S.sim(db).company_id)
+    hub.phone(S.sim(db).company_id, wid)
     return _screen(World(db), wid)
 
 
@@ -85,14 +86,7 @@ def act(action: str, body: dict = Body(default={}), wid: int = Depends(me_id)):
             if t is not None:
                 t.end = None
         elif action == "signout":
-            x.manual = False
-            if t is not None and w.live:  # nobody else finishes it: the task goes back on the list
-                from .ops import ops
-
-                ops.put_back(w, t)
-            elif t is not None:
-                floor.retime(w, t) if t.data.get("path") else None
-                t.end = max(w.now + timedelta(seconds=30), t.end or w.now)
+            floor.sign_off(w, x)
         elif action == "next":
             if t is None:
                 n = floor.next_for(w, x)
