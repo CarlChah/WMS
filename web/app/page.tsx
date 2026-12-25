@@ -13,7 +13,7 @@ const DETAIL = new Set(["order", "task", "sku", "worker", "inbound", "departure"
 function Alerts({ rows }: { rows: any[] }) {
   const { open } = useDetail();
   const { run, busy } = useAct();
-  if (!rows.length) return <div className="empty">Nothing needs you. The plan covers every order.</div>;
+  if (!rows.length) return <div className="empty">No open alerts.</div>;
   return (
     <div className="scroll" style={{ maxHeight: 420 }}>
       {rows.map((a) => (
@@ -41,7 +41,7 @@ function FirstVisit({ onAdd }: { onAdd: () => void }) {
       <div className="steps3">
         <div><b>1. Watch a morning go by</b><p className="small ink2">People on the map walk real routes to the tasks the planner gave them. Speed the clock up with the buttons above.</p>{!sim.running && <button className="btn sm" onClick={() => control({ running: true })}>Start the clock</button>}</div>
         <div><b>2. Add an order</b><p className="small ink2">Before you save it you see when it will be ready, whose trip it joins, and what that does to every other order.</p><button className="btn sm primary" onClick={onAdd}>Add an order</button></div>
-        <div><b>3. Use your own numbers</b><p className="small ink2">Fill in one Excel file. Only products and orders are needed; the rest gets sensible defaults.</p><Link className="btn sm" href="/data">Load your data</Link></div>
+        <div><b>3. Use your own numbers</b><p className="small ink2">Drop in an order export from your shop or ERP, as it is. What is missing gets sensible defaults.</p><Link className="btn sm" href="/data">Load your data</Link></div>
       </div>
     </div>
   );
@@ -64,7 +64,7 @@ export default function Tower() {
       <FirstVisit onAdd={() => setAdding(true)} />
       <div className="grid g6" style={{ marginBottom: 14 }}>
         <Tile label="Orders to pick" value={num(waiting)} sub={`${num((orders.packed || 0) + (orders.loaded || 0))} ready to leave`} />
-        <Tile label="Running late" value={<span style={{ color: late ? "var(--bad2)" : undefined }}>{num(late)}</span>} sub={late ? "against their truck" : "every order makes its truck"} />
+        <Tile label="Running late" value={<span style={{ color: late ? "var(--bad2)" : undefined }}>{num(late)}</span>} sub={late ? "missed or will miss their truck" : waiting ? "every open order makes its truck" : "no orders to pick"} />
         <Tile label="Shipped today" value={num(t.shipped)} sub={t.shipped ? `${num((100 * t.perfect) / t.shipped, 0)}% on time and complete` : "first truck still loading"} term="Perfect order" />
         <Tile label="Lines an hour" value={num(t.lines_hour, 0) || "0"} sub={`${num(t.lines)} lines picked today`} />
         <Tile label="Labor per order" value={t.cost_order != null ? money(t.cost_order, 2) : "none yet"} sub={`${num(t.hours, 0)} hours worked`} />

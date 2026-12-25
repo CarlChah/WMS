@@ -101,9 +101,10 @@ function How() {
       <div className="note">The same {num(data.orders)} orders of today, picked in every way. Hours and cost come from the walk and the labor standards, so you can see what a method is worth in this building before you change it.</div>
       {(["case", "each"] as const).map((k) => {
         const d = data.kinds[k];
-        if (!d?.rows?.length) return null;
+        if (!d?.rows?.length || !d.orders) return null;
         const max = Math.max(...d.rows.map((r: any) => r.hours));
         const best = Math.min(...d.rows.map((r: any) => r.cost));
+        const same = d.rows.every((r: any) => r.cost - best < 0.5);
         const cur = d.rows.find((r: any) => r.method === data.now[k] && r.route === data.now.route);
         return (
           <Panel key={k} title={k === "case" ? "Full cases, on a pallet jack" : "Pieces, on a cart with totes"} side={<span className="small muted">{num(d.orders)} orders, {num(d.lines)} lines</span>} tight>
@@ -112,7 +113,7 @@ function How() {
                 <tr key={r.label} className={r === cur ? "sel" : ""}>
                   <td><b>{r.label}</b><div className="muted tiny">{r.note}</div></td><td className="num">{num(r.trips)}</td><td className="num">{num(r.feet / 5280, 1)}</td>
                   <td><div className="row"><div className="grow"><Meter pct={(100 * r.hours) / max} /></div><span className="mono small">{num(r.hours, 1)}</span></div></td>
-                  <td className="num">{money(r.cost)}{r.cost === best && <div className="tiny" style={{ color: "var(--good)" }}>cheapest</div>}</td>
+                  <td className="num">{money(r.cost)}{!same && r.cost === best && <div className="tiny" style={{ color: "var(--good)" }}>cheapest</div>}</td>
                   <td className="right nowrap">{r === cur ? <Chip label="In use" tone="acc" /> : <button className="btn sm" disabled={busy} onClick={() => set({ [k === "case" ? "pick_case" : "pick_each"]: r.method, route: r.route }, `${r.label}. Trips not handed out yet are planned this way.`)}>Use this</button>}</td>
                 </tr>))}</tbody></table>
           </Panel>);

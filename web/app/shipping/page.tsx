@@ -25,7 +25,7 @@ export default function Shipping() {
           <table><thead><tr><th>Truck</th><th>Leaves</th><th>Door</th><th>Ready</th><th className="num">Pallets</th><th>Status</th></tr></thead>
             <tbody>{data.departures.map((d: any) => <tr key={d.id} className="click" onClick={() => open("departure", d.id)}>
               <td><b>{d.route}</b><div className="muted tiny">{d.carrier}{d.tms_ref && ` · ${d.tms_ref}`}</div></td><td className="mono nowrap">{fmtT(d.leaves)}{d.held_min > 0 && <div className="tiny" style={{ color: "var(--warn2)" }}>held {span(d.held_min)}</div>}</td><td className="mono">{d.door}</td>
-              <td style={{ minWidth: 130 }}><Meter pct={d.orders ? (100 * d.ready) / d.orders : 0} tone={d.late ? "bad" : ""} /><div className="muted tiny" style={{ marginTop: 3 }}>{d.ready} of {d.orders} orders</div></td><td className="num">{num(d.pallets)}</td>
+              <td style={{ minWidth: 130 }}><Meter pct={d.orders ? (100 * d.ready) / d.orders : 0} tone={d.late ? "bad" : ""} /><div className="muted tiny" style={{ marginTop: 3 }}>{d.orders ? `${d.ready} of ${d.orders} orders` : "no orders yet"}</div></td><td className="num">{num(d.pallets)}</td>
               <td className="nowrap"><Chip s={d.status} />{d.late > 0 && <> <Chip label={`${d.late} late`} tone="bad" /></>}</td></tr>)}
               {!data.departures.length && <tr><td colSpan={6} className="empty">No trucks today.</td></tr>}</tbody></table>
         </Panel>

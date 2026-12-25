@@ -34,7 +34,7 @@ It comes with a sample company, **Bayline Supply**, on made-up data, so everythi
 | **Labor** | Work against people hour by hour, who should switch jobs and when, what-if for call-outs and volume, performance against standards |
 | **Floor screen** | A page for a phone or scanner: one task at a time, confirm, report a shortage |
 | **Results** | On time, complete, cost per order, walking saved, all as CSV too |
-| **Your data** | One Excel file. Only products and orders are needed; see below |
+| **Your data** | Drop in the exports you have, Excel or CSV. Sheets and columns are recognized, and can be corrected on screen. Only orders are needed |
 | **Connections** | Books trucks in the GehirnTruckOp TMS, and takes orders from a shop or ERP |
 
 ## Run it
@@ -60,6 +60,12 @@ To put it online, open Render, choose New, Blueprint, and pick this repository: 
 API, the web app and the database. It deploys the `main` branch. The comments in that file say what the free plan leaves out.
 
 ## Your own warehouse
+
+Open **Your data** and drop in what you have: the product list and the order lines from your shop, ERP or accounting
+program, as Excel or CSV, one file or several. Sheets and columns are recognized by their headings ("Item #", "SKU" and
+"Part number" are the same thing), and the screen shows how every column was read so you can correct it. Only orders are
+needed. Missing products, pallet sizes, racks, people and trucks are filled in with something sensible, and the check says
+which. Nothing is saved until you press Load.
 
 Orders that come in later are added by hand, from a CSV or Excel file on the Orders screen, or by another system.
 

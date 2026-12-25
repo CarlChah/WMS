@@ -6,7 +6,7 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from . import config, floor, tenant
 from . import db as dbm
@@ -169,7 +169,7 @@ def snapshot(db, include_events: bool = True) -> dict:
         people.append(p)
     orders = dict(db.execute(select(M.Order.status, func.count()).where(M.Order.status.in_(("open", "working", "packed", "loaded", "hold"))).group_by(M.Order.status)).all())
     orders["shipped"] = db.scalar(select(func.count()).select_from(M.Order).where(M.Order.status == "shipped", M.Order.shipped_at >= mid)) or 0
-    late = db.scalar(select(func.count()).select_from(M.Order).where(M.Order.status.in_(("open", "working")), M.Order.eta > M.Order.due)) or 0
+    late = db.scalar(select(func.count()).select_from(M.Order).where(M.Order.status.in_(("open", "working")), or_(M.Order.missed.is_(True), M.Order.eta > M.Order.due, M.Order.due < st.now))) or 0
     trucks = [{"id": i.id, "number": i.number, "supplier": i.supplier, "status": i.status, "door_id": i.door_id, "left": i.left, "pallets": i.pallets}
               for i in db.scalars(select(M.Inbound).where(M.Inbound.status.in_(("waiting", "unloading"))))]
     alerts = db.scalar(select(func.count()).select_from(M.Alert).where(M.Alert.status == "open")) or 0

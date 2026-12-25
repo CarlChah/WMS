@@ -418,7 +418,7 @@ def depart(w: World, d: M.Departure) -> None:
     w.clear_alerts("left", d.id, "The truck left")
     gone = len(mine) - len(late)
     if mine:
-        w.log("departed", f"{d.route} truck left at {clock(w.now)} with {gone} order{'s' if gone != 1 else ''}{f', {len(late)} left behind' if late else ''}.", "departure", d.id)
+        w.log("departed", f"The {d.route} truck left at {clock(w.now)} with {gone} order{'s' if gone != 1 else ''}{f', {len(late)} left behind' if late else ''}.", "departure", d.id)
     for o in late:
         nxt = next_departure(w, d.route, w.now)
         if nxt is None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
@@ -75,12 +76,36 @@ async def _body(request: Request) -> bytes:
     return b"".join(chunks)
 
 
+def _name(db: Session) -> str:
+    """What the warehouse is called when the file does not say: the company of the account."""
+    co = S.company(db)
+    return co.account_name if co.kind == "account" else ""
+
+
+def _json(text: str, kind: type):
+    try:
+        v = json.loads(text) if text else None
+    except ValueError:
+        v = 0
+    if v is not None and not isinstance(v, kind):
+        bad("The upload is not complete. Choose the files again.")
+    return v
+
+
+def _parts(text: str) -> list[dict] | None:
+    """Name and size of every file, when several are sent as one body."""
+    v = _json(text, list)
+    if v is not None and not (0 < len(v) <= 20 and all(isinstance(p, dict) and isinstance(p.get("name"), str) and isinstance(p.get("size"), int) and p["size"] >= 0 for p in v)):
+        bad("Send 20 files at a time at most.")
+    return v
+
+
 @router.post("/check")
-async def check(request: Request, filename: str = Query("", max_length=200)):
-    """Read a workbook and report every problem. Nothing is saved."""
+async def check(request: Request, filename: str = Query("", max_length=200), parts: str = Query("", max_length=6000), match: str = Query("", max_length=8000), db: Session = Depends(get_db)):
+    """Read the files and report every problem and how they were understood. Nothing is saved."""
     from starlette.concurrency import run_in_threadpool
 
-    return (await run_in_threadpool(workbook.read_workbook, await _body(request), filename))[1]
+    return (await run_in_threadpool(workbook.read_workbook, await _body(request), filename, _parts(parts), _json(match, dict), _name(db)))[1]
 
 
 def _not_live(db: Session) -> None:
@@ -105,11 +130,11 @@ def _load(ds: dict, filename: str, report: dict, db: Session) -> dict:
 
 
 @router.post("/upload")
-async def upload(request: Request, filename: str = Query("", max_length=200), db: Session = Depends(get_db)):
+async def upload(request: Request, filename: str = Query("", max_length=200), parts: str = Query("", max_length=6000), match: str = Query("", max_length=8000), db: Session = Depends(get_db)):
     """Check a workbook and, if it is clean, load it in place of the current warehouse."""
     from starlette.concurrency import run_in_threadpool
 
-    ds, report = await run_in_threadpool(workbook.read_workbook, await _body(request), filename)
+    ds, report = await run_in_threadpool(workbook.read_workbook, await _body(request), filename, _parts(parts), _json(match, dict), _name(db))
     if ds is None:
         return {**report, "loaded": False}
     return await run_in_threadpool(_load, ds, filename, report, db)

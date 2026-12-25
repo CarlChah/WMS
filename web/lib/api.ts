@@ -185,7 +185,7 @@ export const PRIORITY = ["", "Standard", "Preferred", "Key account"];
 export const CHANNEL: Record<string, string> = { store: "Stores", wholesale: "Wholesale", online: "Online" };
 
 /** Send a chosen file as the request body. The server reads it; nothing is parsed in the browser. */
-export async function sendFile(path: string, file: File): Promise<any> {
+export async function sendFile(path: string, file: File | Blob): Promise<any> {
   const res = await fetch(`${apiBase()}${path}`, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream", ...authHeaders() }, cache: "no-store" });
   if (!res.ok) {
     let msg = `The server answered ${res.status}.`;

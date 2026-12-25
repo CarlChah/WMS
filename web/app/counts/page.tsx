@@ -28,8 +28,8 @@ export default function Counts() {
             {!data.suggested.length && <tr><td colSpan={5} className="empty">Nothing needs a count.</td></tr>}</tbody></table>
         </Panel>
         <div className="grid">
-          <Panel title="On the floor now" tight><table><tbody>{data.open.map((t: any) => <tr key={t.id}><td className="mono"><Open kind="task" id={t.id}>{t.loc}</Open></td><td className="small">{t.why}<div className="muted tiny">{t.worker}</div></td><td>{t.urgent && <Chip label="Urgent" tone="warn" />}</td></tr>)}{!data.open.length && <tr><td className="empty">None.</td></tr>}</tbody></table></Panel>
-          <Panel title="Counted" tight><table><tbody>{data.done.slice(0, 20).map((t: any) => <tr key={t.id}><td className="mono"><Open kind="task" id={t.id}>{t.loc}</Open><div className="muted tiny">{fmtT(t.end)}</div></td><td className="small">{t.worker}</td><td className="right">{t.diff ? <Chip label={`${t.diff > 0 ? "+" : ""}${t.diff}`} tone="warn" /> : <Chip label="Right" tone="good" />}</td></tr>)}{!data.done.length && <tr><td className="empty">None yet today.</td></tr>}</tbody></table></Panel>
+          <Panel title="On the floor now" tight><table><tbody>{data.open.map((t: any) => <tr key={t.id}><td className="mono nowrap"><Open kind="task" id={t.id}>{t.loc}</Open></td><td className="small">{t.why}<div className="muted tiny">{t.worker}</div></td><td>{t.urgent && <Chip label="Urgent" tone="warn" />}</td></tr>)}{!data.open.length && <tr><td className="empty">None.</td></tr>}</tbody></table></Panel>
+          <Panel title="Counted" tight><table><tbody>{data.done.slice(0, 20).map((t: any) => <tr key={t.id}><td className="mono nowrap"><Open kind="task" id={t.id}>{t.loc}</Open><div className="muted tiny">{fmtT(t.end)}</div></td><td className="small">{t.worker}</td><td className="right">{t.diff ? <Chip label={`${t.diff > 0 ? "+" : ""}${t.diff}`} tone="warn" /> : <Chip label="Right" tone="good" />}</td></tr>)}{!data.done.length && <tr><td className="empty">None yet today.</td></tr>}</tbody></table></Panel>
         </div>
       </div>
     </div>

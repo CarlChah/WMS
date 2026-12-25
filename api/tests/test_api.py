@@ -496,3 +496,37 @@ def test_a_truck_is_released_by_hand(client):
     assert client.post("/api/release", json={"departure_id": truck["id"]}).status_code == 409
     assert client.post("/api/release", json={}).status_code == 400
     step(client, 120)
+
+
+def test_ordinary_exports_are_understood(client):
+    import json
+
+    products = "Item #,Description,Weight (lb),Units per case,Qty on hand\n1001,Coffee 12 oz,0.8,12,400\n1002,Coffee 5 lb,5.2,6,90\n"
+    orders = "Order No.,Ship To,Item #,Quantity,Ship Date\n#1,Blue Door,1001,3,12/28/2026\n#1,Blue Door,1002,1,12/28/2026\n#2,Hotel,1003,2,12/29/2026\n"
+    parts = [{"name": "items.csv", "size": len(products)}, {"name": "lines.csv", "size": len(orders)}]
+    r = ok(client.post("/api/data/check", params={"parts": json.dumps(parts)}, content=products + orders))
+    assert r["ok"], r["errors"]
+    assert [(t["label"], t["sheet"]) for t in r["tables"]] == [("items.csv", "Products"), ("lines.csv", "Orders")]
+    assert r["summary"]["products"] == 3 and any("1003" in n for n in r["notes"])
+    # a shop's export: only orders, the customer on the first line of each, times with a zone
+    shop = "Name,Email,Created at,Lineitem quantity,Lineitem name,Lineitem sku,Shipping Name\n#1,a@x.com,2026-12-28 09:12:00 -0500,2,Mug,M1,Ann\n#1,a@x.com,,1,Towel,T1,\n"
+    r = ok(client.post("/api/data/check?filename=orders_export.csv", content=shop))
+    assert r["ok"] and r["summary"]["orders"] == 1 and r["summary"]["products"] == 2, r["errors"]
+    # headings nobody could guess: the person says what they are
+    odd = "Bon,Klant,Artikel,Aantal\n1,Ann,X1,3\n2,Bob,X1,4\n"
+    assert not ok(client.post("/api/data/check?filename=bonnen.csv", content=odd))["ok"]
+    match = {"bonnen.csv": {"sheet": "Orders", "at": {"number": 0, "customer": 1, "sku": 2, "qty": 3}}}
+    r = ok(client.post("/api/data/upload", params={"filename": "bonnen.csv", "match": json.dumps(match)}, content=odd))
+    assert r["loaded"] and r["summary"]["lines"] == 2, r["errors"]
+    assert client.post("/api/data/check?parts=[1]", content=odd).status_code == 400
+
+
+def test_orders_wait_for_the_truck_of_their_day(client):
+    rows = "Order,Customer,SKU,Qty,Ship date\n" + "".join(f"{n},Shop {n},X1,2,12/{28 + n}/2026\n" for n in range(4))
+    r = ok(client.post("/api/data/upload?filename=week.csv", content=rows))
+    assert r["loaded"], r["errors"]
+    assert [o["due"][:10] for o in sorted(ok(client.get("/api/orders?status=all"))["orders"], key=lambda o: o["number"])] == ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"]
+    for day in range(1, 4):
+        step(client, 720)
+        step(client, 720)
+        assert ok(client.get("/api/orders?status=all"))["counts"].get("shipped") == day

@@ -6,7 +6,9 @@ import { api, download as downloadFile, fmtT, num, sendFile, useApi } from "@/li
 import { useLive } from "@/lib/live";
 
 type Problem = { sheet: string; row: number | null; column: string | null; message: string };
-type Report = { ok: boolean; errors: Problem[]; notes: string[]; error_count: number; summary: any; loaded?: boolean };
+type Table = { label: string; sheet: string; sure: boolean; head: string[]; at: Record<string, number>; sample: string[][] };
+type Match = Record<string, { sheet: string; at?: Record<string, number> }>;
+type Report = { tables?: Table[];  ok: boolean; errors: Problem[]; notes: string[]; error_count: number; summary: any; loaded?: boolean };
 
 function Problems({ rows, total }: { rows: Problem[]; total: number }) {
   return (
@@ -21,6 +23,38 @@ function Problems({ rows, total }: { rows: Problem[]; total: number }) {
           {total > rows.length && <tr><td colSpan={4} className="muted">And {num(total - rows.length)} more. Fix these first and check the file again.</td></tr>}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** How every sheet or file was understood, to correct with a click: which table it is and what each column means. */
+function Columns({ tables, format, busy, onChange }: { tables: Table[]; format: any[]; busy: boolean; onChange: (label: string, m: Match[string]) => void }) {
+  return (
+    <div style={{ display: "grid", gap: 18 }}>
+      {tables.map((t) => {
+        const cols: any[] = format.find((s) => s.sheet === t.sheet)?.columns || [];
+        const by = Object.fromEntries(Object.entries(t.at).map(([k, i]) => [i, k]));
+        const miss = cols.filter((c) => c.needed && !(c.key in t.at));
+        const pick = (i: number, k: string) => {
+          const at = Object.fromEntries(Object.entries(t.at).filter(([key, at]) => key !== k && at !== i));
+          onChange(t.label, { sheet: t.sheet, at: k ? { ...at, [k]: i } : at });
+        };
+        return (
+          <div key={t.label}>
+            <div className="row wrap" style={{ marginBottom: 8 }}>
+              <b>{t.label}</b><span className="muted small">is read as</span>
+              <select className="pillsel" aria-label={`What ${t.label} is`} value={t.sheet} disabled={busy} onChange={(e) => onChange(t.label, { sheet: e.target.value })}>
+                <option value="">Not used</option>{format.map((s) => <option key={s.sheet}>{s.sheet}</option>)}</select>
+              {miss.length > 0 && <span className="chip bad">missing: {miss.map((c) => c.name).join(", ")}</span>}
+            </div>
+            {t.sheet && <div className="scroll"><table>
+              <thead><tr>{t.head.map((h, i) => <th key={i} style={{ minWidth: 150, textTransform: "none", letterSpacing: 0 }}>{h || "(no heading)"}<br />
+                <select className="pillsel" style={{ marginTop: 5, width: "100%" }} aria-label={`What ${h} means`} value={by[i] || ""} disabled={busy} onChange={(e) => pick(i, e.target.value)}>
+                  <option value="">Not used</option>{cols.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select></th>)}</tr></thead>
+              <tbody>{t.sample.map((r, n) => <tr key={n}>{t.head.map((_, i) => <td key={i} className={"small mono" + (i in by ? "" : " muted")}>{r[i]}</td>)}</tr>)}</tbody>
+            </table></div>}
+          </div>);
+      })}
     </div>
   );
 }
@@ -42,32 +76,40 @@ export default function Data() {
   const { data, error, reload } = useApi<any>("/api/data");
   const format = useApi<any[]>("/api/data/format");
   const { toast } = useLive();
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [match, setMatch] = useState<Match>({});
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState("");
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
-  const choose = async (f: File | null | undefined) => {
-    if (!f) return;
-    setFile(f);
-    setReport(null);
+  const send = (to: "check" | "upload", fs: File[], m: Match) => {
+    const q = new URLSearchParams({ filename: fs.map((f) => f.name).join(", ").slice(0, 200) });
+    if (fs.length > 1) q.set("parts", JSON.stringify(fs.map((f) => ({ name: f.name, size: f.size }))));
+    if (Object.keys(m).length) q.set("match", JSON.stringify(m));
+    return sendFile(`/api/data/${to}?${q}`, fs.length > 1 ? new Blob(fs) : fs[0]);
+  };
+  const choose = async (list: File[], m: Match = {}) => {
+    if (!list.length) return;
+    setFiles(list);
+    setMatch(m);
+    if (!Object.keys(m).length) setReport(null);
     setBusy("check");
     try {
-      setReport(await sendFile(`/api/data/check?filename=${encodeURIComponent(f.name)}`, f));
+      setReport(await send("check", list, m));
     } catch (e: any) {
       toast(e.message === "Failed to fetch" ? "Cannot reach the server." : e.message, true);
-      setFile(null);
+      if (!Object.keys(m).length) setFiles([]);
     }
     setBusy("");
     if (input.current) input.current.value = "";
   };
   const load = async () => {
-    if (!file || !report?.ok) return;
+    if (!files.length || !report?.ok) return;
     if (!window.confirm(`Load ${report.summary.company} in place of ${data.company}? The current run is cleared. The sample warehouse stays one click away.`)) return;
     setBusy("load");
     try {
-      const r = await sendFile(`/api/data/upload?filename=${encodeURIComponent(file.name)}`, file);
+      const r = await send("upload", files, match);
       setReport(r);
       if (r.loaded) {
         toast(`${r.summary.company} is loaded. Press Run to start its first morning.`);
@@ -116,7 +158,7 @@ export default function Data() {
       <div className="pagehead">
         <div className="grow">
           <h1>Your data</h1>
-          <p>Run the system on your own warehouse instead of the sample. Fill in one Excel file and the planner, the map and every report work from it. The sample is never lost.</p>
+          <p>Run the system on your own warehouse instead of the sample. Drop in the exports you already have, or fill in one Excel file, and the planner, the map and every report work from it. The sample is never lost.</p>
         </div>
       </div>
 
@@ -156,7 +198,23 @@ export default function Data() {
 
       {!data.live && <><div className="grid steps" style={{ alignItems: "start", marginBottom: 14 }}>
         <div className="panel">
-          <div className="ph"><h3>1. Get the workbook</h3></div>
+          <div className="ph"><h3>Check your files</h3>{files.length > 0 && <span className="chip mono">{files.length > 1 ? `${files.length} files` : files[0].name}</span>}</div>
+          <div className="pb">
+            <div
+              className="dropzone" data-over={over || undefined} role="button" tabIndex={0} aria-label="Choose files to check"
+              onClick={() => input.current?.click()} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
+              onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+              onDrop={(e) => { e.preventDefault(); setOver(false); choose([...e.dataTransfer.files]); }}
+            >
+              <b>{busy === "check" ? "Checking" : "Drop Excel or CSV files here, or click to choose them"}</b>
+              <span className="small muted">Up to {data.limits.megabytes} MB, {num(data.limits.Products)} products and {num(data.limits.Orders)} orders. Checking saves nothing.</span>
+              <span className="small muted">For example the product list and the order lines from your shop, ERP or accounting program, as they are.</span>
+            </div>
+            <input ref={input} type="file" multiple accept=".xlsx,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => choose([...(e.target.files || [])])} />
+          </div>
+        </div>
+        <div className="panel">
+          <div className="ph"><h3>No export? Start from the template</h3></div>
           <div className="pb">
             <p className="ink2">The template has one sheet for each kind of data and a small example already filled in. It loads as it is, so you can try an upload before typing anything.</p>
             <div className="row wrap">
@@ -164,24 +222,9 @@ export default function Data() {
               <button className="pill" onClick={() => download("/api/data/sample.xlsx")}>Download the full sample as a workbook</button>
             </div>
             <p className="small muted" style={{ margin: "12px 0 0" }}>
-              Only two sheets are needed: Products and Orders. Leave the others empty and the system builds racks that fit your products, puts stock in them, and staffs the shifts.
-              Add your own locations, stock, people, trucks and rules when you have them. The names of columns are recognized in many spellings, so an export from another system often works with little change.
+              Only orders are needed. Everything left out is filled in with something sensible: racks that fit your products, stock to put in them, a crew for the shifts.
+              Add your own products, locations, stock, people, trucks and rules when you have them.
             </p>
-          </div>
-        </div>
-        <div className="panel">
-          <div className="ph"><h3>2. Check your file</h3>{file && <span className="chip mono">{file.name}</span>}</div>
-          <div className="pb">
-            <div
-              className="dropzone" data-over={over || undefined} role="button" tabIndex={0} aria-label="Choose an Excel workbook to check"
-              onClick={() => input.current?.click()} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
-              onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-              onDrop={(e) => { e.preventDefault(); setOver(false); choose(e.dataTransfer.files?.[0]); }}
-            >
-              <b>{busy === "check" ? "Checking the workbook" : "Drop an .xlsx file here, or click to choose one"}</b>
-              <span className="small muted">Up to {data.limits.megabytes} MB, {num(data.limits.Products)} products and {num(data.limits.Orders)} orders. Checking saves nothing.</span>
-            </div>
-            <input ref={input} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => choose(e.target.files?.[0])} />
           </div>
         </div>
       </div>
@@ -189,14 +232,24 @@ export default function Data() {
       {report && (
         <div className="panel" style={{ marginBottom: 14 }}>
           <div className="ph">
-            <h3>3. {report.ok ? `Ready to load: ${report.summary.company}` : "Fix these and check again"}</h3>
+            <h3>{report.ok ? `Ready to load: ${report.summary.company}` : "Fix these and check again"}</h3>
             {report.ok ? <span className="chip good">no problems</span> : <span className="chip bad">{num(report.error_count)} problem{report.error_count === 1 ? "" : "s"}</span>}
           </div>
           <div className="pb">
             {report.ok && report.summary && <Counts s={report.summary} />}
             {report.ok && report.notes.map((n, i) => <div key={i} className="note" style={{ marginTop: 10 }}>{n}</div>)}
-            {!report.ok && <div className="note bad" style={{ marginBottom: 10 }}>Nothing was loaded. Each line below names the sheet, the Excel row and the column to fix.</div>}
+            {!report.ok && <div className="note bad" style={{ marginBottom: 10 }}>Nothing was loaded. Each line below names the sheet or file, the row and the column to fix.</div>}
             {report.errors.length > 0 && <Problems rows={report.errors} total={report.error_count} />}
+            {!!report.tables?.length && format.data && (
+              <details className="fmt" style={{ marginTop: 14 }} open={!report.ok || undefined}>
+                <summary><b>How your data was read</b> <span className="ink2">{report.tables.some((t) => t.sheet) ? `${report.tables.filter((t) => t.sheet).map((t) => `${t.label} as ${t.sheet.toLowerCase()}`).join(", ")}. Change it here if something is wrong.` : "Say here what your file is, and what each column means."}</span></summary>
+                <div style={{ paddingTop: 12 }}><Columns tables={report.tables} format={format.data} busy={!!busy} onChange={(label, m) => {
+                  const now = Object.fromEntries(report.tables!.map((t) => [t.label, { sheet: t.sheet, at: t.at }]));  // everything on screen stays as it is
+                  if (m.sheet) for (const k in now) if (k !== label && now[k].sheet === m.sheet) now[k] = { sheet: "", at: {} };
+                  choose(files, { ...now, [label]: m } as Match);
+                }} /></div>
+              </details>
+            )}
             {report.ok && (
               <div className="row wrap" style={{ marginTop: 14 }}>
                 <button className="pill cta" disabled={!!busy} onClick={load}>{busy === "load" ? "Loading" : `Load ${report.summary.company}`}</button>

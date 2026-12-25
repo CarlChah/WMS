@@ -41,7 +41,7 @@ function SignIn() {
         <ul>
           <li>Each company has its own private warehouse. Nobody else can see it.</li>
           <li>Your work is saved to your account: sign in from any device and pick up where you left off.</li>
-          <li>Start from the sample warehouse, then load your own products and orders from one Excel file.</li>
+          <li>Start from the sample warehouse, then drop in your own orders and products as Excel or CSV.</li>
         </ul>
       </section>
       <section className="authcard" aria-label="Sign in">

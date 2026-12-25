@@ -6,7 +6,6 @@ what was filled in. Problems are told with sheet, row and column, in words the p
 """
 from __future__ import annotations
 
-import csv
 import io
 import math
 import re
@@ -19,10 +18,11 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from . import rules, seed
+from . import intake, rules, seed
 
 MAX_BYTES = 12 * 1024 * 1024
 LIMITS = {"Products": 6000, "Orders": 60000, "Stock": 30000, "Locations": 20000, "Customers": 5000, "Trucks": 200, "People": 400, "Deliveries": 5000, "Rules": 100}
+GUESSED = {("Products", "name"), ("Products", "kind"), ("Products", "per_pallet")}  # wanted, but filled in when missing
 SKILL_WORDS = {"receiving": "dock", "loading": "dock", "dock": "dock", "receive": "dock", "lift": "lift", "lift truck": "lift", "forklift": "lift", "reach truck": "lift", "case": "case", "cases": "case", "case picking": "case", "piece": "each", "pieces": "each",
                "piece picking": "each", "each": "each", "eaches": "each", "pack": "pack", "packing": "pack", "count": "count", "counting": "count"}
 
@@ -43,7 +43,7 @@ class Col:
 
 C = Col
 SHEETS: dict[str, tuple[str, list[Col]]] = {
-    "Products": ("One row for each product. The only sheet needed besides Orders.", [
+    "Products": ("One row for each product. Leave it out and the products on the orders are used, with standard sizes.", [
         C("code", "Product code", "text", True, "Your own code. Every other sheet uses it.", "A-100", also=("sku", "item", "item number", "product", "code")),
         C("name", "Name", "text", True, "What it is called on screens and labels.", "Sparkling water 24 x 12 oz", also=("description", "product name")),
         C("kind", "Picked by", "choice", True, "case: people pick full cases onto a pallet. piece: people pick single pieces into a tote.", "case", ("case", "piece"), also=("pick unit", "unit", "uom")),
@@ -67,7 +67,8 @@ SHEETS: dict[str, tuple[str, list[Col]]] = {
         C("sku", "Product code", "text", True, "", "A-100", also=("sku", "item", "product")), C("qty", "Quantity", "int", True, "In the unit the product is picked by.", 6, also=("qty", "units", "ordered"), lo=1, hi=1e6),
         C("created", "Ordered at", "datetime", False, "When the order came in. Later times show up as the clock gets there. Empty: known from the start.", "2027-01-11 05:30", also=("order date", "created", "date")),
         C("ship_by", "Ship by", "datetime", False, "The latest time it may leave. Empty: the next truck of the customer's route.", "2027-01-11 15:00", also=("due", "ship date", "due date")),
-        C("priority", "Priority", "int", False, "1 standard, 2 preferred, 3 key account.", 1, lo=1, hi=3), C("ship_to", "Ship to", "text", False, "Name on the label.", "")]),
+        C("priority", "Priority", "int", False, "1 standard, 2 preferred, 3 key account.", 1, lo=1, hi=3), C("ship_to", "Ship to", "text", False, "Name on the label.", ""),
+        C("name", "Product name", "text", False, "Only read when the product is not on the Products sheet.", "")]),
     "Stock": ("What is in the building now, by location. Leave it out if the Products sheet has the quantities.", [
         C("sku", "Product code", "text", True, "", "A-100", also=("sku", "item", "product")), C("location", "Location", "text", True, "A code from the Locations sheet.", "A01-01-2", also=("bin", "slot")), C("qty", "Quantity", "int", True, "", 60, also=("qty", "units"), lo=0, hi=1e7),
         C("lot", "Lot", "text", False, "", "L2209", also=("batch",)), C("expiry", "Expires", "date", False, "", "2027-08-01", also=("expiry", "expiration", "best before")), C("received", "Received", "date", False, "", "2027-01-04"),
@@ -104,7 +105,7 @@ def _zip(v) -> str:
 
 
 def spec() -> list[dict]:
-    return [{"sheet": s, "help": h, "needed": s in ("Products", "Orders"), "columns": [{"name": c.name, "needed": c.need, "help": c.help, "example": "" if c.example is None else str(c.example), "choices": list(c.choices)} for c in cols]} for s, (h, cols) in SHEETS.items()]
+    return [{"sheet": s, "help": h, "needed": s == "Orders", "columns": [{"key": c.key, "name": c.name, "needed": c.need and (s, c.key) not in GUESSED, "help": c.help, "example": "" if c.example is None else str(c.example), "choices": list(c.choices)} for c in cols]} for s, (h, cols) in SHEETS.items()]
 
 
 # ----------------------------------------------------------------------------- reading
@@ -114,6 +115,9 @@ class Report:
     n: int = 0
     notes: list[str] = field(default_factory=list)
     summary: dict = field(default_factory=dict)
+    tables: list[dict] = field(default_factory=list)  # how the file was understood
+    labels: dict[str, str] = field(default_factory=dict)  # our sheet -> what the person calls it
+    heads: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def err(self, sheet: str, row: int | None, column: str | None, message: str) -> None:
         self.n += 1
@@ -121,7 +125,8 @@ class Report:
             self.errors.append({"sheet": sheet, "row": row, "column": column, "message": message})
 
     def out(self) -> dict:
-        return {"ok": self.n == 0, "error_count": self.n, "errors": self.errors, "notes": self.notes, "summary": self.summary}
+        told = [{**e, "sheet": self.labels.get(e["sheet"], e["sheet"]), "column": self.heads.get((e["sheet"], e["column"]), e["column"])} for e in self.errors]
+        return {"ok": self.n == 0, "error_count": self.n, "errors": told, "notes": self.notes, "summary": self.summary, "tables": self.tables}
 
 
 def _norm(s) -> str:
@@ -133,8 +138,9 @@ def _dt(v) -> datetime:
         return v.replace(tzinfo=None, microsecond=0)
     if isinstance(v, date):
         return datetime(v.year, v.month, v.day)
-    s = str(v).strip().replace("T", " ")
-    for f in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%m/%d/%Y %H:%M", "%m/%d/%Y %I:%M %p", "%m/%d/%Y", "%m/%d/%y %H:%M", "%m/%d/%y"):
+    s = re.sub(r"(?<=\d)T(?=\d)", " ", str(v).strip())
+    s = re.sub(r"(\d:\d\d)(?:\.\d+)?\s*(?:Z|UTC|GMT|[+-]\d\d:?\d\d)$", r"\1", s)  # the time on the warehouse's own clock is what counts
+    for f in ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %I:%M:%S %p", "%Y/%m/%d", "%d-%b-%Y", "%d %b %Y", "%b %d, %Y", "%B %d, %Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%m/%d/%Y %H:%M", "%m/%d/%Y %I:%M %p", "%m/%d/%Y", "%m/%d/%y %H:%M", "%m/%d/%y"):
         try:
             return datetime.strptime(s, f)
         except ValueError:
@@ -192,34 +198,24 @@ def _value(c: Col, v):
     return _minutes(v)
 
 
-def _rows(ws, name: str, rep: Report) -> list[dict]:
+def _rows(t: intake.Table, rep: Report) -> list[dict]:
+    """The rows of one table, by our column names."""
+    name, at = t.sheet, t.at
     cols = SHEETS[name][1]
-    it = ws.iter_rows(values_only=True)
-    head, first = None, 0
-    for first, r in enumerate(it, 1):
-        if first > 12:
-            break
-        known = sum(1 for v in r if v is not None and any(_norm(v) in (_norm(c.name), *map(_norm, c.also)) for c in cols))
-        if known >= min(2, len(cols)):
-            head = r
-            break
-    if head is None:
+    rep.labels[name] = t.label
+    rep.heads.update({(name, c.name): str(t.head[at[c.key]]) for c in cols if c.key in at and at[c.key] < len(t.head)})
+    if not at:
         rep.err(name, 1, None, f"No column headings were found. The first row should have: {', '.join(c.name for c in cols if c.need)}.")
         return []
-    at: dict[str, int] = {}
-    for c in cols:
-        for i, v in enumerate(head):
-            if v is not None and _norm(v) == _norm(c.name):
-                at[c.key] = i
-        if c.key not in at:
-            for i, v in enumerate(head):
-                if v is not None and i not in at.values() and _norm(v) in map(_norm, c.also):
-                    at[c.key] = i
-                    break
-    miss = [c.name for c in cols if c.need and c.key not in at]
+    miss = [c.name for c in cols if c.need and c.key not in at and (name, c.key) not in GUESSED]
     if miss:
-        rep.err(name, first, None, f"The column {' and '.join(miss)} is missing.")
+        rep.err(name, t.row, None, f"The column {' and '.join(miss)} is missing. If your file has it under another name, choose it below.")
         return []
+    it = t.ws.iter_rows(values_only=True)
+    first = t.row
+    for _ in range(first):
+        next(it, None)
+    last: dict[str, dict] = {}
     out = []
     for n, r in enumerate(it, first + 1):
         if all(v is None or str(v).strip() == "" for v in r):
@@ -231,47 +227,32 @@ def _rows(ws, name: str, rep: Report) -> list[dict]:
         for c in cols:
             v = r[at[c.key]] if c.key in at and at[c.key] < len(r) else None
             if v is None or str(v).strip() == "":
-                if c.need:
+                if name == "Orders" and (up := last.get(str(d.get("number", ""))) or {}).get(c.key) is not None and c.key in ("customer", "created", "ship_by", "ship_to"):
+                    d[c.key] = up[c.key]  # exports often name the customer on the first line of an order only
+                elif c.need and (name, c.key) not in GUESSED:
                     rep.err(name, n, c.name, "This cell is empty.")
                 continue
             try:
                 d[c.key] = _value(c, v)
             except ValueError as e:
                 rep.err(name, n, c.name, str(e))
+        if name == "Orders" and "number" in d:
+            last.setdefault(str(d["number"]), d)
         out.append(d)
     return out
 
 
-class _Csv:
-    """A text file with the two things ``_rows`` needs of a sheet."""
-
-    def __init__(self, data: bytes):
-        text = None
-        for enc in ("utf-8-sig", "cp1252"):
-            try:
-                text = data.decode(enc)
-                break
-            except UnicodeDecodeError:
-                pass
-        if text is None or "\x00" in text:
-            raise ValueError
-        head = text.split("\n", 1)[0]
-        self.rows = csv.reader(io.StringIO(text), delimiter=max(",;\t|", key=head.count))
-
-    def iter_rows(self, values_only: bool = True):
-        return iter(self.rows)
-
-
-def read_orders(data: bytes) -> tuple[list[dict], Report]:
-    """The rows of an order file: CSV, or an Excel sheet called Orders (else the first sheet)."""
+def read_orders(data: bytes, filename: str = "") -> tuple[list[dict], Report]:
+    """The rows of an order file: CSV, or the sheet of an Excel file that looks like orders."""
     rep = Report()
     try:
-        if data[:2] == b"PK":
-            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-            ws = next((wb[s] for s in wb.sheetnames if _norm(s) == "orders"), wb[wb.sheetnames[0]])
-        else:
-            ws = _Csv(data)
-        rows = _rows(ws, "Orders", rep)
+        ts = intake.tables(data, None, filename)
+        intake.understand(ts, SHEETS, {})
+        t = next((t for t in ts if t.sheet == "Orders"), None)
+        if t is None:
+            t = ts[0]
+            intake._take(t, "Orders", SHEETS, None)
+        rows = _rows(t, rep)
     except Exception:
         rep.err("file", None, None, "This file cannot be read. Save it as .csv or .xlsx and try again.")
         return [], rep
@@ -280,23 +261,68 @@ def read_orders(data: bytes) -> tuple[list[dict], Report]:
     return rows, rep
 
 
-def read_workbook(data: bytes, filename: str = "") -> tuple[dict | None, dict]:
-    """(dataset, report). The dataset is None when there are problems."""
+def read_workbook(data: bytes, filename: str = "", parts: list[dict] | None = None, match: dict | None = None, company: str = "") -> tuple[dict | None, dict]:
+    """(dataset, report). The dataset is None when there are problems. ``parts``: the files when several came together; ``match``: columns the person chose."""
     rep = Report()
     try:
-        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    except Exception:
-        rep.err("file", None, None, "This is not an Excel file that can be read. Save it as .xlsx and try again.")
+        ts = intake.tables(data, parts, filename)
+    except ValueError as e:
+        rep.err("file", None, None, str(e))
         return None, rep.out()
-    names = {_norm(s): s for s in wb.sheetnames}
-    got = {s: _rows(wb[names[_norm(s)]], s, rep) for s in SHEETS if _norm(s) in names}
-    for s in ("Products", "Orders"):
-        if s not in got:
-            rep.err("file", None, None, f"The sheet {s} is missing.")
+    other = intake.understand(ts, SHEETS, match or {})
+    rep.tables = [t.out() for t in ts if t.sheet or t.head]
+    got = {t.sheet: _rows(t, rep) for t in ts if t.sheet}
+    if other:
+        rep.notes.append(f"Not used, because it does not look like any of the tables: {', '.join(other)}.")
+    if "Orders" not in got:
+        rep.err("file", None, None, "No list of orders was found. It needs an order number, a customer, a product code and a quantity on every row.")
     if rep.n:
         return None, rep.out()
-    ds = build(got, rep, filename)
+    _fill_in(got, rep)
+    ds = build(got, rep, company or filename)
     return (ds if rep.n == 0 else None), rep.out()
+
+
+def _fill_in(got: dict[str, list[dict]], rep: Report) -> None:
+    """What small companies seldom have in a file: products that are only on orders, how a product is picked, and how many fit on a pallet."""
+    note = rep.notes.append
+    listed = "Products" in got
+    prods = got.setdefault("Products", [])
+    known = {str(p["code"]).lower() for p in prods if "code" in p}
+    new: dict[str, dict] = {}
+    for r in got["Orders"]:
+        k = str(r["sku"]).lower()
+        if k not in known and k not in new:
+            new[k] = {"_row": r["_row"], "code": r["sku"], "name": r.get("name") or str(r["sku"])}
+    if len(new) > LIMITS["Products"]:
+        rep.err("Orders", None, None, f"There are more than {LIMITS['Products']:,} different products on the orders.")
+        return
+    prods += new.values()
+    if new and listed:
+        names = ", ".join(str(p["code"]) for p in list(new.values())[:5])
+        note(f"{len(new)} product{'s' if len(new) != 1 else ''} on the orders {'are' if len(new) != 1 else 'is'} not on your product list and {'were' if len(new) != 1 else 'was'} added with standard sizes: {names}{' and more' if len(new) > 5 else ''}. Check them for typing errors.")
+    elif new:
+        note(f"No product list was given: the products on the orders are used ({len(new)}), with standard sizes and some stock of each.")
+    kinds = pallets = 0
+    for p in prods:
+        if "name" not in p:
+            p["name"] = str(p.get("code", ""))
+        if "kind" not in p:
+            p["kind"] = "piece" if p.get("per_case", 1) > 1 or p.get("lb", 0) < 8 else "case"
+            kinds += 1
+        if "per_pallet" not in p:
+            pack = p.get("per_case", 1) if p["kind"] == "piece" else 1
+            size = [p.get(k) for k in ("l_in", "w_in", "h_in")]
+            fit = 48 * 40 * 48 * 0.8 / (size[0] * size[1] * size[2]) if all(size) else (60 if p["kind"] == "case" else 1000)
+            if p.get("lb"):
+                fit = min(fit, 2000 / p["lb"])
+            p["per_pallet"] = max(1, int(fit) // pack) * pack
+            pallets += 1
+    if kinds:
+        n = sum(p["kind"] == "piece" for p in prods)
+        note(f"Your file does not say how {'the products' if kinds == len(prods) else f'{kinds} products'} are picked. Light ones and ones with a case size are taken as picked by the piece, the others by the case: {n} by the piece, {len(prods) - n} by the case. Add a column 'Picked by' to change it.")
+    if pallets:
+        note(f"Units on a pallet were estimated for {'all' if pallets == len(prods) else pallets} products from their size and weight, or a usual number where those are missing. Add a column 'Units on a pallet' for better putaway and refills.")
 
 
 def _codes(rows: list[dict], key: str, sheet: str, label: str, rep: Report) -> dict[str, dict]:
@@ -370,7 +396,7 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
         else:
             routes.append({"route": r["route"], "carrier": r.get("carrier", ""), "kind": r.get("kind", "truck"), "times": sorted(set(tm)), **({"days": days} if days else {})})
     if not routes:
-        routes = [{"route": "Trucks", "carrier": "", "kind": "truck", "times": ["12:00", "17:00"]}, {"route": "Parcel", "carrier": "Parcel carrier", "kind": "parcel", "times": ["17:00"]}]
+        routes = [{"route": "Local", "carrier": "", "kind": "truck", "times": ["12:00", "17:00"]}, {"route": "Parcel", "carrier": "Parcel carrier", "kind": "parcel", "times": ["17:00"]}]
         if not rep.n:
             note("No trucks were given: orders leave at 12:00 and 17:00, parcels at 17:00.")
     rname = {r["route"].lower(): r["route"] for r in routes}
@@ -537,7 +563,7 @@ def build(got: dict[str, list[dict]], rep: Report, filename: str = "") -> dict |
                 stock.append({**base, "location": pool.pop()["code"], "qty": n})
                 q -= n
         if guess:
-            note(f"{guess} products have no quantity on hand: each starts with a week of sales.")
+            note(f"{guess} product{'s have' if guess != 1 else ' has'} no quantity on hand and start{'s' if guess == 1 else ''} with a week of sales.")
         if no_room:
             rep.err("Locations" if "Locations" in got else "Products", None, None, f"There are not enough reserve locations for the stock of {no_room} products.")
     # -- deliveries

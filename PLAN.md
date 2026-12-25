@@ -44,6 +44,8 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] Audit test: every unit of a day balances (`test_a_day_adds_up`). It found and now guards against orders opened twice
 - [x] On paper (`print_api.py`, `/print`): work sheets, packing slips, 4 x 6 shipping labels, location labels. Code 128 checked with a separate reader at 203 and 300 dpi
 - [x] Orders from a CSV or Excel file during the day (`orders.bring_in`)
+- [x] Uploads understand ordinary exports: several files, other sheet and column names, products made from the orders (`intake.py`); a wrong column is corrected on the Data screen
+- [x] Orders wait for the truck of their own day, and orders without stock stay on the alert list until solved
 - [x] Try a day: the rest of the day run twice in an in-memory copy (`trial.py`)
 - [x] TMS connection: price and book stops or whole trucks through a customer portal link, tried against a local copy of the TMS
 - [x] API tests on SQLite and PostgreSQL, Docker files, CI (all pass on GitHub), README

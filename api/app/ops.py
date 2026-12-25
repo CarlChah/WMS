@@ -39,6 +39,13 @@ class Ops:
         """The truck an order goes on: the last one before the time it was asked for, else the first it can still make."""
         ds = list(db.scalars(select(M.Departure).where(M.Departure.status == "open", M.Departure.route == cust.route).order_by(M.Departure.leaves)))
         if due is not None:
+            day = due.date()
+            for _ in range(7):  # the last day on which this route runs in time; its trucks may not be in the calendar yet
+                if day <= created.date() or (day - created.date()).days > 90 or any(d.leaves.date() == day and d.leaves <= due for d in ds):
+                    break
+                self.trucks(db, day)
+                ds = list(db.scalars(select(M.Departure).where(M.Departure.status == "open", M.Departure.route == cust.route).order_by(M.Departure.leaves)))
+                day -= timedelta(days=1)
             ok = [d for d in ds if d.leaves <= due and d.leaves > created]
             if ok:
                 return ok[-1]
@@ -285,13 +292,13 @@ class Ops:
             short = sum(ln.short for ln in w.lines[o.id])
             busy = any(ln.firm > ln.picked for ln in w.lines[o.id]) or any(o.id in t.data.get("orders", ()) for t in w.tasks.values())
             cust = w.customers[o.customer_id]
-            if short and left < 16 * 60:
+            if short and (left < 16 * 60 or o.missed):
                 coming = self.coming(w, {ln.sku_id for ln in w.lines[o.id] if ln.short})
                 in_time = coming is not None and coming < o.due - timedelta(minutes=w.cfg.load_min + 30)
                 if not in_time and not busy and w.cfg.autopilot and any(ln.picked for ln in w.lines[o.id]) and not o.short:
                     ship_short(w, o)
-                elif not o.short and cust.channel != "online" and (o.priority >= 2 or left < 180):
-                    text = f"{o.number} for {cust.name} is short {short} unit{'s' if short != 1 else ''}." + (f" More is due {coming.strftime('%a %H:%M')}." if coming else " Nothing on order.")
+                elif not o.short and (o.missed or (cust.channel != "online" and (o.priority >= 2 or left < 180))):
+                    text = f"{o.number} for {cust.name} is short {short} unit{'s' if short != 1 else ''}{' and has missed a truck' if o.missed else ''}." + (f" More is due {coming.strftime('%a %H:%M')}." if coming else " Nothing on order.")
                     w.alert("short", text, "order", o.id, "red" if o.priority == 3 else "amber", [
                         {"key": "ship_short", "label": "Ship without them", "effect": "The order leaves on time with what we have."},
                         {"key": "wait", "label": "Wait for the delivery", "effect": f"The order moves to the next {cust.route} truck."}])
