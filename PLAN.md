@@ -38,8 +38,8 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] 21 screens, desktop and phone, and the floor screen
 - [x] Your own data by Excel: template, check, upload, go back to the sample
 - [x] TMS connection: price and book stops or whole trucks through a customer portal link, tried against a local copy of the TMS
-- [x] API tests on SQLite and PostgreSQL, Docker files, `render.yaml`, CI, README
-- [ ] The Docker images and CI have not run yet: no Docker daemon where this was written
+- [x] API tests on SQLite and PostgreSQL, Docker files, CI (all pass on GitHub), README
+- [ ] Online on Render: `render.yaml` is written but has not been used yet
 
 ## Next, best first
 

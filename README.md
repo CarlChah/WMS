@@ -84,13 +84,13 @@ Each company sees only its own data. The **owner** also manages the team and key
 
 | Decision | Method |
 | --- | --- |
-| Which orders to pick together | Savings-based batching with real walking distances, within cart, weight and due-time limits |
-| Walking path | Shortest route through the aisles, compared with the S-shape |
-| When, and who | Schedule built back from truck times, by skill, distance and due time, improved within a time budget |
-| Release | Work is released to the floor in small steps, so that most of it can still change |
-| Where to put a pallet | Cost of travel now and later, rotation, temperature, weight, congestion |
-| Slotting | Savings of each move against its cost |
-| Staffing | A mixed-integer model (HiGHS) of hours, skills and switches |
+| Which orders to pick together | Start each trip from the most urgent order, add the ones that cost the least extra walking and still make their truck, then move orders between trips while the walk gets shorter |
+| Walking path | Shortest route through the aisles; S-shape, return and largest gap to compare with |
+| When, and who | Whoever becomes free gets the task that matters most: how close it is to missing a truck, how far away, how long. The schedule is then improved while time allows |
+| Release | Work goes to the floor in small steps, so most of it can still change |
+| Where to put a pallet | The location with the lowest cost of putting away, getting it back, fit, and using up good space |
+| Slotting | Tries moves and swaps on the trips real orders make; keeps the ones that save more than they cost |
+| Staffing | An integer program (HiGHS) by hour: cover the work with qualified people, then switch people as little as possible |
 
 `engine/` holds this logic with no web or database code, `api/` the service, `web/` the screens. [PLAN.md](PLAN.md) has the
 status, the choices made and what comes next.
