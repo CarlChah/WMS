@@ -28,3 +28,4 @@ BACKGROUND_CLOCK = os.environ.get("WMS_BACKGROUND_CLOCK", "1") == "1"
 PLAN_SECONDS = float(os.environ.get("WMS_PLAN_SECONDS", "0.8"))  # computing time for a re-plan somebody is waiting for
 AUTO_PLAN_SECONDS = float(os.environ.get("WMS_AUTO_PLAN_SECONDS", "0.12"))  # and for the ones the clock starts by itself
 KEEP_DAYS = int(os.environ.get("WMS_KEEP_DAYS", "14"))  # finished work older than this is cleared from the live tables
+KEEP_LIVE_DAYS = int(os.environ.get("WMS_KEEP_LIVE_DAYS", "800"))  # orders and stock movements of a warehouse that runs for real: a recall can come late

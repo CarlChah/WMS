@@ -25,6 +25,7 @@ export const MENU: NavGroup[] = [
     id: "stock", label: "Stock", items: [
       { href: "/stock", label: "Inventory", hint: "What you have, where it is and when it runs out", words: "products sku lot expiry adjust reorder" },
       { href: "/storage", label: "Where to store", hint: "Which product belongs in which location, and what a move saves", words: "slotting locations heat map pick face putaway" },
+      { href: "/inspect", label: "Inspect and recall", hint: "Returns and held stock to decide on, and where a lot went", words: "returns quarantine hold damaged expired recall lot trace quality" },
       { href: "/counts", label: "Counting", hint: "Cycle counts, and how right the records are", words: "accuracy cycle count audit" },
       { href: "/reorder", label: "Reordering", hint: "What to buy today, from whom, and how much", words: "replenishment purchase supplier safety stock" },
     ],

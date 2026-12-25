@@ -25,6 +25,7 @@ It comes with a sample company, **Bayline Supply**, on made-up data, so everythi
 | **Picking plan** | Who picks what and when. Compares picking one order at a time, batches, carts and zones on today's own orders |
 | **Try a day** | Runs the rest of the day twice in a private copy, as it is and with other rules, people, volume or truck times, and compares |
 | **On paper** | Work sheets for people without a phone, packing slips, shipping labels and location labels, with barcodes any warehouse scanner reads |
+| **Inspect and recall** | Returns and held stock to decide on, those that orders wait for first. Trace a lot to every customer and stop the rest with one button |
 | **Tasks** | Every job on the floor in the order it will be done. Give one to a person or move it up. Lift drivers get a second job on the way back |
 | **Receiving and shipping** | Doors for arriving trucks, putaway locations with reasons, pallets straight across the dock for orders that wait, boxes chosen for the lowest cost |
 | **Stock** | Lots, expiry, refills, full history of each product, cycle counts chosen by risk, reorder points and quantities |

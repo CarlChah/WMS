@@ -186,6 +186,126 @@ def stock_action(stid: int, action: str, body: dict = Body(default={})):
     return {"ok": True}
 
 
+# ----------------------------------------------------------------------------- stock that cannot be sold yet
+@router.get("/api/inspect")
+def to_inspect(db: Session = Depends(dbm.get_db)):
+    """Returns, held, damaged and expired stock. First what an order is waiting for, then what is worth most."""
+    w = World(db)
+    short: dict[int, int] = defaultdict(int)
+    for o in w.orders.values():
+        for ln in w.lines[o.id]:
+            if o.status in ("open", "working"):
+                short[ln.sku_id] += ln.short
+    moving = {t.data.get("stock_id") for t in w.tasks.values()}
+    out = []
+    for s in w.stock.values():
+        if s.status != "available" and s.qty > 0:
+            k = w.skus[s.sku_id]
+            old = bool(s.expiry and s.expiry <= w.now.date())
+            out.append({"id": s.id, "lpn": s.lpn, "sku_id": k.id, "sku": k.code, "name": k.name, "unit": "cases" if k.kind == "case" else "pieces", "loc": w.locs[s.location_id].code, "qty": s.qty, "status": s.status, "note": s.note, "lot": s.lot, "expiry": s.expiry.isoformat() if s.expiry else None,
+                        "expired": old, "received": iso(s.received), "value": round(s.qty * k.value), "waiting": 0 if old else min(s.qty, short[k.id]), "moving": s.id in moving})
+    out.sort(key=lambda r: (-r["waiting"], -r["value"], r["id"]))
+    return {"now": iso(w.now), "items": out, "value": sum(r["value"] for r in out), "waiting": sum(r["waiting"] for r in out)}
+
+
+@router.post("/api/inspect/{stid}")
+def inspect(stid: int, body: dict = Body(...)):
+    """What an inspection found: ``{good, damaged, scrap}`` add up to what is there. Good goes back on sale, damaged stays apart, the rest is thrown away."""
+    with change("Stock was inspected") as w:
+        s = w.stock.get(stid)
+        if s is None:
+            bad("That stock is not there any more.", 404)
+        if s.status == "available":
+            bad("This stock is already for sale.", 409)
+        if any(t.data.get("stock_id") == stid for t in w.tasks.values()):
+            bad("This pallet is still being put away. Inspect it when it is in its location.", 409)
+        try:
+            good, damaged, scrap = (int(body.get(x) or 0) for x in ("good", "damaged", "scrap"))
+        except (TypeError, ValueError):
+            bad("Enter whole numbers.")
+        k, code, qty = w.skus[s.sku_id], w.locs[s.location_id].code, s.qty
+        if min(good, damaged, scrap) < 0 or good + damaged + scrap != qty:
+            bad(f"The three numbers must add up to {qty}.")
+        if good and s.expiry and s.expiry <= w.now.date():
+            bad("This stock is past its date, so none of it can go back on sale.")
+        note = str(body.get("note") or "").strip()[:160]
+        if scrap:
+            w.txn("adjust", k.id, -scrap, code, "Scrap", "Inspection", who(), s.lot)
+        if good:
+            w.txn("hold", k.id, good, code, code, "Passed inspection", who(), s.lot)
+        s.real_qty = None
+        if good and damaged:
+            d = M.Stock(lpn=S.next_number(w.st, "lpn", "P", 100000), sku_id=k.id, location_id=s.location_id, qty=damaged, lot=s.lot, expiry=s.expiry, received=s.received, status="damaged", note=note or "Failed inspection")
+            w.db.add(d)
+            w.db.flush()
+            w.track(d)
+        if good:
+            s.qty, s.status, s.note = good, "available", ""
+        elif damaged:
+            s.qty, s.status, s.note = damaged, "damaged", note or s.note or "Failed inspection"
+        else:
+            w.drop(s)
+        parts = [f"{n} {t}" for n, t in ((good, "back on sale"), (damaged, "damaged"), (scrap, "thrown away")) if n]
+        w.log("inspect", f"{k.name} at {code} inspected: {', '.join(parts)}.{' ' + note if note else ''}", "sku", k.id, who())
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------------------- lots and recalls
+@router.get("/api/lots")
+def lots(db: Session = Depends(dbm.get_db), q: str = Query("", max_length=60)):
+    """Lots by number or product, the ones in stock first."""
+    w = World(db)
+    words = q.lower().split()
+    seen: dict[tuple, dict] = {}
+    for s in w.stock.values():
+        if s.lot:
+            r = seen.setdefault((s.sku_id, s.lot), {"on_hand": 0, "held": 0, "picked": 0})
+            r["on_hand"] += s.qty
+            r["held"] += s.qty if s.status != "available" else 0
+    for sid, lot, n in db.execute(select(M.Txn.sku_id, M.Txn.lot, func.sum(-M.Txn.qty)).where(M.Txn.kind == "pick", M.Txn.lot != "").group_by(M.Txn.sku_id, M.Txn.lot)):
+        seen.setdefault((sid, lot), {"on_hand": 0, "held": 0, "picked": 0})["picked"] = int(n or 0)
+    rows = [{"sku_id": sid, "sku": k.code, "name": k.name, "lot": lot, **r} for (sid, lot), r in seen.items() if (k := w.skus.get(sid)) and all(x in f"{lot} {k.code} {k.name}".lower() for x in words)]
+    rows.sort(key=lambda r: (not r["on_hand"], -r["picked"], r["lot"]))
+    return {"lots": rows[:40], "total": len(rows)}
+
+
+@router.get("/api/lots/trace")
+def trace(sku_id: int, lot: str = Query(..., min_length=1, max_length=24), db: Session = Depends(dbm.get_db)):
+    """Where one lot is now and which orders it went into."""
+    w = World(db)
+    k = w.skus.get(sku_id)
+    if k is None:
+        bad("No such product.", 404)
+    here = [{"id": s.id, "lpn": s.lpn, "loc": w.locs[s.location_id].code, "qty": s.qty, "status": s.status} for s in w.by_sku[sku_id].values() if s.lot == lot and s.qty > 0]
+    went = {ref: int(n) for ref, n in db.execute(select(M.Txn.ref, func.sum(-M.Txn.qty)).where(M.Txn.kind == "pick", M.Txn.sku_id == sku_id, M.Txn.lot == lot).group_by(M.Txn.ref))}
+    orders = []
+    refs = list(went)
+    for n in range(0, len(refs), 500):
+        for o, c in db.execute(select(M.Order, M.Customer).join(M.Customer, M.Customer.id == M.Order.customer_id).where(M.Order.number.in_(refs[n:n + 500]))):
+            orders.append({"id": o.id, "number": o.number, "customer": c.name, "ship_to": o.ship_to, "place": f"{c.city}, {c.state}" if c.city and c.state else c.city, "qty": went[o.number], "status": o.status, "shipped": iso(o.shipped_at)})
+    orders.sort(key=lambda r: (r["status"] == "shipped", r["customer"], r["number"]))
+    return {"sku_id": k.id, "sku": k.code, "name": k.name, "unit": "cases" if k.kind == "case" else "pieces", "lot": lot, "stock": here, "on_hand": sum(s["qty"] for s in here), "for_sale": sum(s["qty"] for s in here if s["status"] == "available"),
+            "orders": orders, "inside": sum(o["qty"] for o in orders if o["status"] != "shipped"), "gone": sum(went.values()) - sum(o["qty"] for o in orders if o["status"] != "shipped"), "customers": len({o["customer"] for o in orders if o["status"] == "shipped"})}
+
+
+@router.post("/api/lots/hold")
+def hold_lot(body: dict = Body(...)):
+    """Stop all stock of one lot at once: ``{sku_id, lot, reason}``. A pallet somebody is about to take stays where it is, see ``floor.done_pallet``."""
+    with change("A lot was put on hold") as w:
+        lot, why = str(body.get("lot") or ""), str(body.get("reason") or "").strip()[:160] or "Recall"
+        k = w.skus.get(int(body.get("sku_id") or 0))
+        rows = [s for s in w.by_sku[k.id].values() if s.lot == lot and s.status == "available" and s.qty > 0] if k and lot else []
+        if not rows:
+            bad("None of this lot is for sale any more.", 409)
+        held = 0
+        for s in rows:
+            s.status, s.note = "hold", why
+            held += s.qty
+            w.txn("hold", k.id, s.qty, w.locs[s.location_id].code, w.locs[s.location_id].code, "Hold", who(), lot)
+        w.log("stockhold", f"Lot {lot} of {k.name}: {held} on hold. {why}", "sku", k.id, who())
+    return {"held": held}
+
+
 @router.get("/api/locations")
 def locations(db: Session = Depends(dbm.get_db), q: str = "", empty: bool = False, limit: int = Query(200, le=2000)):
     w = World(db)

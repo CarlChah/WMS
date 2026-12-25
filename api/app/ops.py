@@ -114,6 +114,7 @@ class Ops:
             days = (day, day + timedelta(days=1)) if first else (day + timedelta(days=1),)
             for i, d in enumerate(days):
                 self.buy(db, st, d, skus, extra=i)
+                self.returns(db, st, d, skus)
         st.counters["day"] = day.isoformat()
         flag_modified(st, "counters")
         forget(st.company_id)
@@ -163,6 +164,14 @@ class Ops:
             db.add(M.Inbound(number=S.next_number(st, "po", "PO", 40000), left=t["pallets"], status="due", source="sample", **t))
         db.flush()
 
+    def returns(self, db: Session, st: M.SimState, day: date, skus: list) -> None:
+        """A small van with what online customers sent back. It waits for an inspection before it can be sold again."""
+        r = random.Random(f"back-{st.seed}-{day.isoformat()}")
+        some = r.sample([s for s in skus if s.kind == "each" and s.units_day > 0 and s.zone == "ambient"] or skus, 3)
+        at = datetime(day.year, day.month, day.day, 10, 20)
+        lines = [{"sku_id": s.id, "qty": r.randint(6, 40), "pallets": 1, "lot": "", "expiry": (day + timedelta(days=round(s.shelf_days * 0.6))).isoformat() if s.shelf_days else None, "status": "hold"} for s in some]
+        db.add(M.Inbound(number=S.next_number(st, "po", "RT", 40000), supplier="Online customers", kind="return", appt=at, arrives=at + timedelta(minutes=r.randint(-10, 25)), lines=lines, pallets=3, left=3, status="due", source="sample"))
+
     def new_day(self, w: World) -> None:
         """Midnight: close the books of yesterday and open today."""
         db, today = w.db, w.now.date()
@@ -181,7 +190,10 @@ class Ops:
             tail = s.history[-28:]
             s.units_day = round(sum(tail) / len(tail), 2)
             s.lines_day = round(0.93 * s.lines_day + 0.07 * lines.get(s.id, 0), 3)
-        self.clean_up(db, w.now - timedelta(days=config.KEEP_DAYS))
+        if w.live:
+            self.clean_up(db, w.now - timedelta(days=60), w.now - timedelta(days=config.KEEP_LIVE_DAYS))
+        else:
+            self.clean_up(db, w.now - timedelta(days=config.KEEP_DAYS))
         for s in list(w.stock.values()):  # stock past its date may not be sold
             if s.expiry and s.expiry <= today and s.status == "available":
                 s.status, s.note = "expired", f"Expired {s.expiry}"
@@ -203,15 +215,17 @@ class Ops:
         self.plan_counts(w)
         w.dirty("A new day")
 
-    def clean_up(self, db: Session, before: datetime) -> None:
-        old = select(M.Order.id).where(M.Order.status.in_(("shipped", "cancelled")), M.Order.due < before)
+    def clean_up(self, db: Session, before: datetime, trail: datetime | None = None) -> None:
+        """Forget finished work. ``trail``: orders and stock movements are kept from this earlier day on."""
+        trail = trail or before
+        old = select(M.Order.id).where(M.Order.status.in_(("shipped", "cancelled")), M.Order.due < trail)
         ids = list(db.scalars(old))
         for n in range(0, len(ids), 500):
             part = ids[n:n + 500]
             db.execute(delete(M.OrderLine).where(M.OrderLine.order_id.in_(part)).execution_options(synchronize_session=False))
             db.execute(delete(M.Order).where(M.Order.id.in_(part)).execution_options(synchronize_session=False))
         for model, col, more in ((M.Task, M.Task.created, M.Task.status.in_(("done", "cancelled"))), (M.Event, M.Event.ts, None), (M.Plan, M.Plan.ts, None), (M.Txn, M.Txn.ts, None), (M.Alert, M.Alert.ts, M.Alert.status != "open")):
-            q = delete(model).where(col < before)
+            q = delete(model).where(col < (trail if model is M.Txn else before))
             db.execute((q.where(more) if more is not None else q).execution_options(synchronize_session=False))
 
     # ----------------------------------------------------------------------- people

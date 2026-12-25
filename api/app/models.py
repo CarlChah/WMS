@@ -244,6 +244,7 @@ class Txn(Owned, Base):
     to: Mapped[str] = _s(20)
     ref: Mapped[str] = _s(40)
     actor: Mapped[str] = _s(120)
+    lot: Mapped[str] = _s(24)  # for picks: which lot went into the order, so that a recall finds its customers
 
 
 # ------------------------------------------------------------------ orders and trucks

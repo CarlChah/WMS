@@ -156,10 +156,9 @@ def _take(w: World, sku_id: int, loc_id: int, want: int, ref: str, who: str, to:
             if s.real_qty is not None:
                 s.real_qty = max(0, s.real_qty - k)
             left -= k
+            w.txn("pick", sku_id, -k, w.locs[loc_id].code, to, ref, who, s.lot)
             if s.qty <= 0 and not s.real_qty:
                 w.drop(s)
-    if take:
-        w.txn("pick", sku_id, -take, w.locs[loc_id].code, to, ref, who)
     return take
 
 
@@ -211,23 +210,23 @@ def add_count(w: World, loc_id: int, why: str, urgent: bool = False) -> M.Task |
 
 def done_pallet(w: World, t: M.Task, who: str, got) -> None:
     s, ln = w.stock.get(t.data["stock_id"]), w.line.get(t.data["line_id"])
-    n = min(s.qty, t.data["qty"]) if s else 0
-    if s:
+    n = min(s.qty, t.data["qty"]) if s and s.status == "available" else 0  # held in the meantime, for example in a recall: it stays
+    if n:
         s.qty -= n
-        w.txn("pick", s.sku_id, -n, t.data["from"], "Stage", w.orders[ln.order_id].number if ln else "", who)
+        w.txn("pick", s.sku_id, -n, t.data["from"], "Stage", w.orders[ln.order_id].number if ln else "", who, s.lot)
         if s.qty <= 0:
             w.drop(s)
     if ln:
         ln.picked += n
         ln.firm -= t.data["qty"] - n
         o = w.orders[ln.order_id]
-        o.pallets += 1
+        o.pallets += bool(n)
         settle(w, o)
 
 
 def done_replen(w: World, t: M.Task, who: str, got) -> None:
     s = w.stock.get(t.data["stock_id"])
-    if s is None:
+    if s is None or s.status != "available":
         return
     n = min(s.qty, t.data["qty"])
     old = next((k for k in w.by_loc[t.data["to_id"]].values() if k.sku_id == s.sku_id and k.lot == s.lot and k.status == "available"), None)
@@ -275,7 +274,7 @@ def done_receive(w: World, t: M.Task, who: str, got) -> None:
         if qty <= 0:
             continue
         s = M.Stock(lpn=S.next_number(w.st, "lpn", "P", 100000), sku_id=k.id, location_id=dockloc.id, qty=g["qty"], lot=g.get("lot") or "", expiry=datetime.fromisoformat(g["expiry"]).date() if g.get("expiry") else None,
-                    received=w.now, status=status, note="Damaged on arrival" if status == "damaged" else "")
+                    received=w.now, status=status, note="Damaged on arrival" if status == "damaged" else f"Returned: {i.number}, {i.supplier}"[:200] if i.kind == "return" else "")
         w.db.add(s)
         w.db.flush()
         w.track(s)

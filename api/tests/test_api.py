@@ -426,3 +426,35 @@ def test_what_goes_on_paper(client):
     spots = ok(client.get("/api/print/locations?q=a01-"))["items"]
     assert spots and all(x["code"].startswith("A01-") for x in spots)
     assert client.get("/api/print/slips").status_code == 400 and client.get("/api/print/labels?ids=999999").status_code == 404
+
+
+def test_returns_are_inspected(client):
+    step(client, 420)  # the van with returns comes at 10:20
+    items = [r for r in ok(client.get("/api/inspect"))["items"] if r["note"].startswith("Returned") and not r["moving"]]
+    assert items
+    r = items[0]
+    n = r["qty"]
+    assert client.post(f"/api/inspect/{r['id']}", json={"good": n, "damaged": 1}).status_code == 400
+    before = ok(client.get(f"/api/skus/{r['sku_id']}"))
+    ok(client.post(f"/api/inspect/{r['id']}", json={"good": n - 3, "damaged": 2, "scrap": 1}))
+    left = [x for x in ok(client.get("/api/inspect"))["items"] if x["sku_id"] == r["sku_id"] and x["loc"] == r["loc"]]
+    assert [(x["qty"], x["status"]) for x in left] == [(2, "damaged")]
+    assert client.post(f"/api/inspect/{r['id']}", json={"good": n - 3}).status_code == 409
+    after = ok(client.get(f"/api/skus/{r['sku_id']}"))
+    assert sum(s["qty"] for s in after["stock"]) == sum(s["qty"] for s in before["stock"]) - 1
+
+
+def test_a_recall_finds_and_stops_a_lot(client):
+    step(client, 180)
+    lots = ok(client.get("/api/lots"))["lots"]
+    lot = next(x for x in lots if x["picked"] and x["on_hand"])
+    q = f"/api/lots/trace?sku_id={lot['sku_id']}&lot={lot['lot']}"
+    t = ok(client.get(q))
+    assert t["orders"] and sum(o["qty"] for o in t["orders"]) == lot["picked"] == t["inside"] + t["gone"]
+    held = ok(client.post("/api/lots/hold", json={"sku_id": lot["sku_id"], "lot": lot["lot"], "reason": "Recall 12"}))["held"]
+    assert held == t["for_sale"] > 0
+    assert client.post("/api/lots/hold", json={"sku_id": lot["sku_id"], "lot": lot["lot"]}).status_code == 409
+    step(client, 240)
+    after = ok(client.get(q))
+    assert after["for_sale"] == 0 and after["on_hand"] == t["on_hand"]  # nobody took any more of it
+    assert after["inside"] + after["gone"] == lot["picked"]

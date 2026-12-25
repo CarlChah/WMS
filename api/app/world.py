@@ -105,8 +105,8 @@ class World:
         s.location_id = to
         self.by_loc[to][s.id] = s
 
-    def txn(self, kind: str, sku_id: int, qty: int, frm: str = "", to: str = "", ref: str = "", actor: str = "system") -> None:
-        self.db.add(M.Txn(ts=self.now, kind=kind, sku_id=sku_id, qty=qty, frm=frm, to=to, ref=ref, actor=actor))
+    def txn(self, kind: str, sku_id: int, qty: int, frm: str = "", to: str = "", ref: str = "", actor: str = "system", lot: str = "") -> None:
+        self.db.add(M.Txn(lot=lot, ts=self.now, kind=kind, sku_id=sku_id, qty=qty, frm=frm, to=to, ref=ref, actor=actor))
 
     def usable(self, s: M.Stock) -> bool:
         return s.status == "available" and s.qty > 0 and not self.locs[s.location_id].blocked and (s.expiry is None or s.expiry > self.now.date())
