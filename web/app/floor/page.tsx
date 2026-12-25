@@ -56,7 +56,7 @@ function Pick({ t, busy, act }: { t: any; busy: boolean; act: (a: string, b?: an
         <div className="loc">{s.loc}</div>
         <div style={{ fontSize: 19, margin: "8px 0 2px" }}>{s.name}</div>
         <div className="muted mono small">{s.sku}</div>
-        <div className="step" style={{ margin: "16px 0 6px" }}><button aria-label="One less" onClick={() => setQ(Math.max(0, q - 1))}>−</button><div><div className="qty">{num(q)}</div><div className="muted small">{q < s.qty ? `${num(s.qty - q)} missing` : `for ${s.order}`}</div></div><button aria-label="One more" onClick={() => setQ(Math.min(s.qty, q + 1))}>+</button></div>
+        <div className="step" style={{ margin: "16px 0 6px" }}><button aria-label="One less" onClick={() => setQ(Math.max(0, q - 1))}>−</button><div><div className="qty">{num(q)}</div><div className="muted small">{q < s.qty ? `${num(s.qty - q)} missing` : s.tote && stops.some((x) => x.tote !== s.tote) ? <>into <b style={{ color: "var(--ink)", fontSize: 18 }}>tote {s.tote}</b></> : `for ${s.order}`}</div></div><button aria-label="One more" onClick={() => setQ(Math.min(s.qty, q + 1))}>+</button></div>
       </div>
       <div className="fcard"><Scan key={at} expect={[s.loc, s.sku]} label="Scan the location or the product" onOk={ok} /></div>
       {stops[at + 1] && <div className="muted small center">Then {stops[at + 1].loc}, {stops[at + 1].qty} × {stops[at + 1].name}</div>}
@@ -67,6 +67,7 @@ function Pick({ t, busy, act }: { t: any; busy: boolean; act: (a: string, b?: an
 function Other({ t, busy, act }: { t: any; busy: boolean; act: (a: string, b?: any) => Promise<any> }) {
   const d = t.data;
   const [got, setGot] = useState<Record<number, string>>({});
+  const [off, setOff] = useState<Record<number, { qty?: string; status?: string }>>({});
   if (t.kind === "count") {
     const all = t.expect || [];
     const ready = all.every((x: any) => got[x.stock_id] !== undefined && got[x.stock_id] !== "");
@@ -86,11 +87,14 @@ function Other({ t, busy, act }: { t: any; busy: boolean; act: (a: string, b?: a
         {d.to && <><div className="muted" style={{ marginTop: 10 }}>Bring to</div><div className="loc">{d.to}</div></>}
       </div>}
       {d.name && <div className="fcard"><div style={{ fontSize: 19 }}>{d.name}</div><div className="muted mono small">{d.sku}{d.lpn && ` · pallet ${d.lpn}`}</div>{d.qty > 0 && <div className="qty" style={{ marginTop: 8 }}>{num(d.qty)}</div>}{d.swap && <div className="note" style={{ marginTop: 8 }}>The two products trade places.</div>}{d.cross && <div className="note good" style={{ marginTop: 8 }}>An order waits for this pallet. It goes straight there.</div>}</div>}
-      {t.kind === "receive" && <div className="fcard"><div className="muted">Door {typeof d.door === "string" ? d.door : ""} {d.number}</div>{(d.pallets || []).map((p: any, i: number) => <div key={i} className="row between" style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}><div>{p.name}<div className="muted mono tiny">{p.sku}{p.lot && ` · lot ${p.lot}`}</div></div><b className="mono">{num(p.qty)}</b></div>)}</div>}
+      {t.kind === "receive" && <div className="fcard"><div className="muted">Door {typeof d.door === "string" ? d.door : ""} {d.number}</div>{(d.pallets || []).map((p: any, i: number) => { const x = off[i]; return <div key={i} style={{ padding: "9px 0", borderBottom: "1px solid var(--line)" }}>
+        <div className="row between"><button className="linklike" style={{ textDecoration: "none", color: "inherit" }} aria-expanded={!!x} onClick={() => setOff(x ? Object.fromEntries(Object.entries(off).filter(([k]) => Number(k) !== i)) : { ...off, [i]: {} })}>{p.name}<div className="muted mono tiny">{p.sku}{p.lot && ` · lot ${p.lot}`} · <span style={{ textDecoration: "underline" }}>{x ? "as announced" : "not right?"}</span></div></button><b className="mono">{num(p.qty)}</b></div>
+        {x && <div className="row" style={{ marginTop: 8 }}><input type="number" inputMode="numeric" min={0} aria-label={`How many ${p.name} came off`} style={{ height: 48, fontSize: 20, width: 120 }} value={x.qty ?? String(p.qty)} onChange={(e) => setOff({ ...off, [i]: { ...x, qty: e.target.value } })} />
+          <button className={"pill" + (x.status ? " on" : "")} style={{ height: 48 }} aria-pressed={!!x.status} onClick={() => setOff({ ...off, [i]: { ...x, status: x.status ? "" : "damaged" } })}>Damaged</button></div>}</div>; })}</div>}
       {t.kind === "pack" && (t.orders_ || []).map((o: any) => <div key={o.id} className="fcard"><b>{o.number}</b><div className="muted small">{o.ship_to}</div>{o.boxes.length > 0 && <div className="note good" style={{ margin: "10px 0" }}>Use: {o.boxes.join(", ")}</div>}{o.items.map((i: any) => <div key={i.sku} className="row between" style={{ padding: "7px 0" }}><span>{i.name}</span><b className="mono">{i.qty}</b></div>)}</div>)}
-      {t.kind === "load" && <div className="fcard"><div style={{ fontSize: 19 }}>{t.what}</div></div>}
+      {t.kind === "load" && <div className="fcard">{t.truck && <><div className="muted">Bring to {t.truck.door ? "door" : "the truck"}</div><div className="loc">{t.truck.door || t.truck.route}</div><div className="muted" style={{ margin: "6px 0 14px" }}>{t.truck.route}, leaves {fmtT(t.truck.leaves, "time")}</div></>}<div style={{ fontSize: 19 }}>{t.what}</div>{t.truck && <div className="muted small">{t.truck.customer}</div>}</div>}
       {d.to && t.kind !== "load" && <div className="fcard"><Scan key={t.id} expect={[d.to]} label="Scan the location to confirm" onOk={() => act("done")} /></div>}
-      <div className="fbar"><button className="fbtn go" disabled={busy} onClick={() => act("done")}>{word[t.kind] || "Done"}</button></div>
+      <div className="fbar"><button className="fbtn go" disabled={busy} onClick={() => act("done", t.kind === "receive" ? { pallets: d.pallets.map((p: any, i: number) => ({ qty: Number(off[i]?.qty ?? p.qty), status: off[i]?.status || "" })) } : {})}>{t.kind === "receive" && Object.keys(off).length ? "Off, with these differences" : word[t.kind] || "Done"}</button></div>
     </>);
 }
 
@@ -138,7 +142,7 @@ export default function Floor() {
   return (
     <div className="floor">
       <div className="fhead"><div className="grow"><b>{w.name}</b><div className="muted small mono">{fmtT(s.now, "time")} · until {fmtT(w.end, "time")}</div></div>
-        {w.manual ? <button className="pill" disabled={busy} onClick={() => window.confirm("Stop confirming work on this phone? The task under way finishes by itself.") && act("signout")}>Sign off</button> : me.user.role === "associate" && <button className="pill" onClick={signOut}>Close</button>}</div>
+        {w.manual ? <button className="pill" disabled={busy} onClick={() => window.confirm(s.live ? "Sign off? The task you have goes back on the list." : "Stop confirming work on this phone? The task under way finishes by itself.") && act("signout")}>Sign off</button> : me.user.role === "associate" && <button className="pill" onClick={signOut}>Close</button>}</div>
       {err && <div className="note bad" style={{ marginBottom: 12 }} role="alert">{err}</div>}
       {!s.running && <div className="note warn" style={{ marginBottom: 12 }}>The warehouse clock is paused. New work arrives when it runs.</div>}
       {!w.manual ? (

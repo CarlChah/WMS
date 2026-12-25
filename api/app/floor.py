@@ -259,10 +259,20 @@ def done_receive(w: World, t: M.Task, who: str, got) -> None:
     if i is None:
         return
     dockloc = dock_loc(w)
-    for g in t.data["pallets"]:
+    off = []  # what differs from the paperwork
+    for n, g in enumerate(t.data["pallets"]):
         k = w.skus[g["sku_id"]]
+        real = (got or {}).get(str(n)) or {}
+        qty, status = real.get("qty", g["qty"]), real.get("status") or g.get("status") or "available"
+        if qty != g["qty"]:
+            off.append(f"{qty} of {g['qty']} {k.name}")
+        elif status == "damaged":
+            off.append(f"{qty} {k.name} damaged")
+        g |= {"qty": qty, "status": status}
+        if qty <= 0:
+            continue
         s = M.Stock(lpn=S.next_number(w.st, "lpn", "P", 100000), sku_id=k.id, location_id=dockloc.id, qty=g["qty"], lot=g.get("lot") or "", expiry=datetime.fromisoformat(g["expiry"]).date() if g.get("expiry") else None,
-                    received=w.now, status=g.get("status") or "available", note="")
+                    received=w.now, status=status, note="Damaged on arrival" if status == "damaged" else "")
         w.db.add(s)
         w.db.flush()
         w.track(s)
@@ -272,6 +282,9 @@ def done_receive(w: World, t: M.Task, who: str, got) -> None:
         w.db.flush()
         w.tasks[p.id] = p
         choose_spot(w, p)
+    if off:
+        w.alert("receipt", f"{i.number} from {i.supplier} is not as announced: {'; '.join(off[:4])}{' and more' if len(off) > 4 else ''}.", "inbound", i.id, "amber")
+        w.log("receipt", f"{i.number}: {'; '.join(off)}.", "inbound", i.id, who)
     i.left -= len(t.data["pallets"])
     w.dirty(f"{len(t.data['pallets'])} pallets received from {i.supplier}")
     if i.left <= 0:

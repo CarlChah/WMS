@@ -44,6 +44,11 @@ def _screen(w: World, wid: int) -> dict:
         cur = {**task_row(t, names), "data": {k: v for k, v in t.data.items() if k in ("stops", "from", "to", "sku", "name", "qty", "lpn", "door", "loc", "order", "trip", "options", "swap", "cross", "pallets", "number")}}
         if t.kind == "count":
             cur["expect"] = [{"stock_id": s.id, "sku": w.skus[s.sku_id].code, "name": w.skus[s.sku_id].name, "lot": s.lot} for s in w.by_loc[t.data["loc_id"]].values()]
+        if t.kind == "each":  # every order has a tote of its own on the cart, numbered from 1
+            tote = {o: n for n, o in enumerate(t.data["orders"], 1)}
+            cur["data"]["stops"] = [{**s, "tote": tote.get(s["order_id"])} for s in t.data["stops"]]
+        if t.kind == "load" and (o := w.orders.get(t.data["orders"][0])) and (dep := w.departures.get(o.departure_id)):
+            cur["truck"] = {"route": dep.route, "carrier": dep.carrier, "leaves": iso(dep.leaves), "door": w.doors[dep.door_id].name if dep.door_id in w.doors else "", "customer": w.customers[o.customer_id].name}
         if t.kind == "receive":
             cur["data"]["pallets"] = [{"sku": w.skus[g["sku_id"]].code, "name": w.skus[g["sku_id"]].name, "qty": g["qty"], "lot": g.get("lot")} for g in t.data["pallets"]]
         if t.kind == "pack":
@@ -115,6 +120,13 @@ def act(action: str, body: dict = Body(default={}), wid: int = Depends(me_id)):
                     got[str(s["line_id"])] = s.get("got", s["qty"])
             elif t.kind == "count":
                 got = {str(k): int(v) for k, v in (body.get("counts") or {}).items()}
+            elif t.kind == "receive":
+                got = {}
+                for n, p in enumerate((body.get("pallets") or [])[:len(t.data["pallets"])]):
+                    q, st = int(p.get("qty", 0)), str(p.get("status") or "")
+                    if not 0 <= q <= 100000 or st not in ("", "available", "damaged"):
+                        bad("Enter how many came off, and whether they are damaged.")
+                    got[str(n)] = {"qty": q, "status": "damaged" if st == "damaged" else ""}
             t.end = w.now
             floor.finish_task(w, t, x.name, got)
             if w.st.dirty:

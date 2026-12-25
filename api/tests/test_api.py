@@ -182,6 +182,26 @@ def test_the_floor_screen(client):
     ok(client.post("/api/floor/signout", json={}, headers=h))
 
 
+def test_a_delivery_that_is_not_as_announced(client):
+    step(client, 5)
+    k = pick_products(client, 1, "case")[0]
+    i = ok(client.post("/api/inbound", json={"supplier": "X", "lines": [{"sku": k["code"], "pallets": 3}]}))
+    ok(client.post(f"/api/inbound/{i['id']}/arrive", json={}))
+    for _ in range(40):
+        t = next((t for t in ok(client.get("/api/tasks?kind=receive&status=active"))["tasks"] if i["number"] in t["why"]), None)
+        if t:
+            break
+        step(client, 3)
+    q = f"?worker_id={t['worker_id']}"
+    full = ok(client.post(f"/api/floor/signin{q}", json={}))["task"]["data"]["pallets"][0]["qty"]
+    before = ok(client.get(f"/api/skus/{k['id']}"))
+    ok(client.post(f"/api/floor/done{q}", json={"pallets": [{"qty": full - 4}, {"qty": 0}, {"qty": full, "status": "damaged"}]}))
+    after = ok(client.get(f"/api/skus/{k['id']}"))
+    assert len(after["stock"]) == len(before["stock"]) + 2 and any(s["status"] == "damaged" for s in after["stock"])
+    a = next(a for a in ok(client.get("/api/tower"))["alerts"] if a["kind"] == "receipt")
+    assert "not as announced" in a["message"]
+
+
 def test_connections(client):
     k = ok(client.post("/api/keys", json={"label": "Shop"}))["key"]
     h = {"Authorization": "Bearer " + k}

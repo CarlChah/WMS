@@ -1,4 +1,5 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, areaOf, getToken, setToken } from "./api";
 
@@ -39,8 +40,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else setMe((old) => (old === undefined ? null : old));
       });
   }, []);
+  // the office and the floor screen have a sign-in each: moving from one to the other means asking again who this is
+  const area = areaOf(usePathname() || "/");
   useEffect(() => {
+    setMe(undefined);
     load();
+  }, [area, load]);
+  useEffect(() => {
     const onChange = () => {
       if (!getToken()) setMe(null);
     };
@@ -50,7 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("wms-auth", onChange);
       window.removeEventListener("storage", onChange);
     };
-  }, [load]);
+  }, []);
   const signIn = useCallback((reply: Me & { token: string }) => {
     setToken(reply.token, areaOf(homeFor(reply)));  // an associate's account goes in its own slot
     setMe({ user: reply.user, company: reply.company });
