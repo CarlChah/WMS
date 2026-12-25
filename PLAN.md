@@ -55,6 +55,7 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] A person on the floor can report a location: it is counted soon, or the office gets an alert
 - [x] Usability review of every screen on desktop and phone, and of the main jobs by keyboard. Rows that open something use `press()`, side panels keep the focus (`ui.tsx`), charts draw at their real width (`useWidth`)
 - [x] Reordering suggests no more pallets than reserve has room for
+- [x] `start.sh`: one line in Terminal runs everything on a Mac, tried on GitHub's Macs (`mac.yml`). Carl tries it this way before it goes online
 - [ ] Online on Render: `render.yaml` is written (paid database, about $6.30 a month, Carl agreed 2026-12-25) but has not been used yet
 
 ## Next, best first
