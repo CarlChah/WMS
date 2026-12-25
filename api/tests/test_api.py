@@ -335,3 +335,25 @@ def test_running_for_real(client, monkeypatch):
     assert ok(client.get("/api/orders?status=all"))["counts"]["shipped"] >= 3
     ok(client.post("/api/data/live", json={"on": False}))
     step(client, 60)
+
+
+def test_try_a_day(client):
+    import time
+
+    f = client.get("/api/data/template.xlsx").content  # a small warehouse, so the copies run quickly
+    ok(client.post("/api/data/upload?filename=x.xlsx", content=f))
+    now = ok(client.get("/api/live"))["sim"]["now"]
+    n = ok(client.get("/api/orders?status=all"))["total"]
+    assert client.post("/api/trial", json={}).status_code == 400  # nothing changed
+    who = ok(client.get("/api/meta"))["workers"]
+    job = ok(client.post("/api/trial", json={"out": [who[-1]["id"]], "rules": {"pick_each": "single"}, "extra": [{"n": 1, "skill": "pack", "start": 8, "end": 12}]}))
+    assert len(job["words"]) == 3
+    assert client.post("/api/trial", json={"volume": 120}).status_code == 409  # one at a time
+    for _ in range(400):
+        job = ok(client.get("/api/trial"))
+        if job["status"] in ("done", "failed"):
+            break
+        time.sleep(0.25)
+    assert job["status"] == "done", job
+    assert job["before"]["due"] and job["after"]["trips"] > job["before"]["trips"]
+    assert ok(client.get("/api/live"))["sim"]["now"] == now and ok(client.get("/api/orders?status=all"))["total"] == n  # the real one is untouched

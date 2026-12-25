@@ -35,20 +35,21 @@ simulated warehouse with sample data, a guest demo and company accounts, upload 
 - [x] Data model, sign-in, sample warehouse
 - [x] Live clock and planner: releases, replans, joins new orders to trips under way
 - [x] API routes
-- [x] 21 screens, desktop and phone, and the floor screen
+- [x] 22 screens, desktop and phone, and the floor screen
 - [x] Your own data by Excel: template, check, upload, go back to the sample
 - [x] Live mode: real clock, people confirm their own work (`services.live`, `floor.catch_up`)
+- [x] Orders from a CSV or Excel file during the day (`orders.bring_in`)
+- [x] Try a day: the rest of the day run twice in an in-memory copy (`trial.py`)
 - [x] TMS connection: price and book stops or whole trucks through a customer portal link, tried against a local copy of the TMS
 - [x] API tests on SQLite and PostgreSQL, Docker files, CI (all pass on GitHub), README
 - [ ] Online on Render: `render.yaml` is written but has not been used yet
 
 ## Next, best first
 
-1. What-if for the whole day: run the rest of the day in a copy with other rules or people, and compare.
-2. Paste or upload orders as CSV during the day.
-3. A silent floor phone gives its task back after a few minutes.
-4. Waves by hand: pick orders and release them together.
-5. Returns, kitting, labels to print.
+1. A silent floor phone gives its task back after a few minutes.
+2. Waves by hand: pick orders and release them together.
+3. Labels, pick lists and packing slips to print.
+4. Returns with inspection, kitting.
 
 ## Working on it
 

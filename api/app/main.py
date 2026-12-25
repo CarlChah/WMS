@@ -349,7 +349,7 @@ def schedule(db: Session = Depends(get_db)):
             "departures": [{"route": d.route, "leaves": iso(d.leaves)} for d in db.scalars(select(M.Departure).where(M.Departure.leaves >= mid, M.Departure.leaves < mid + timedelta(days=1)).order_by(M.Departure.leaves))]}
 
 
-from . import data_api, floor_api, labor_api, link_api, reports, stock_api, work_api  # noqa: E402
+from . import data_api, floor_api, labor_api, link_api, reports, stock_api, trial, work_api  # noqa: E402
 
-for _r in (orders.router, work_api.router, stock_api.router, labor_api.router, floor_api.router, link_api.router, link_api.open_router, data_api.router, reports.router):
+for _r in (orders.router, work_api.router, stock_api.router, labor_api.router, floor_api.router, link_api.router, link_api.open_router, data_api.router, reports.router, trial.router):
     app.include_router(_r)
